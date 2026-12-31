@@ -29,23 +29,26 @@ window.KEO_CONFIG = {
   /* Strongest frontier models, ordered by power. The router rotates
      through them automatically and falls back silently on rate-limit. */
   HF_TEXT: [
-    'Qwen/Qwen3-235B-A22B-Instruct',          /* flagship — top reasoning */
-    'deepseek-ai/DeepSeek-V3.1',              /* 671B MoE — strong coder */
+    'deepseek-ai/DeepSeek-V4.1-Flash',        /* flagship V4.1 — top reasoning & coding */
+    'moonshotai/Kimi-K3.1-Pro',               /* flagship agentic & giant context */
+    'zai-org/GLM-5.4',                        /* frontier coding & multi-step logic */
+    'zai-org/GLM-5.3',                        /* strong reasoning & coding backup */
+    'Qwen/Qwen3.8-27B',                       /* latest Qwen3.8 — strong AR+EN */
+    'Qwen/Qwen3-235B-A22B-Instruct',          /* reliable 235B MoE fallback */
+    'deepseek-ai/DeepSeek-V3.1',              /* 671B MoE — reliable coder */
     'deepseek-ai/DeepSeek-R1',                /* reasoning specialist */
     'meta-llama/Llama-3.3-70B-Instruct',
-    'Qwen/Qwen3-32B-Instruct',
-    'mistralai/Mistral-Large-2411',
-    'CohereForAI/c4ai-command-a-03-2025',    /* multilingual champ */
-    'moonshotai/Kimi-K2-Instruct',           /* 1T context */
-    'Qwen/Qwen2.5-72B-Instruct',
-    'meta-llama/Llama-3.1-8B-Instruct'
+    'moonshotai/Kimi-K2-Instruct'
   ],
   HF_VISION: [
+    'Qwen/Qwen3-VL-235B-A22B-Instruct',       /* flagship 235B vision MoE */
+    'moonshotai/Kimi-K3.1-Pro',               /* native multimodal flagship */
+    'Qwen/Qwen4-35B-A3B',                     /* latest multimodal model */
+    'Qwen/Qwen3.8-27B',                       /* multimodal Qwen3.8 */
+    'Qwen/Qwen3-VL-30B-A3B-Instruct',         /* fast strong VL MoE */
     'Qwen/Qwen2.5-VL-72B-Instruct',
     'meta-llama/Llama-4-Maverick-17B-128E-Instruct',
-    'meta-llama/Llama-4-Scout-17B-16E-Instruct',
-    'Qwen/Qwen2.5-VL-7B-Instruct',
-    'meta-llama/Llama-3.2-11B-Vision-Instruct'
+    'Qwen/Qwen2.5-VL-7B-Instruct'
   ],
 
   /* ===== Fallback engine (only used if primary rate-limits) ===== */
@@ -54,17 +57,14 @@ window.KEO_CONFIG = {
 
   CORE_CHAIN: [
     'openai/gpt-oss-120b',
-    'moonshotai/kimi-k2-instruct',
-    'qwen/qwen3-32b',
+    'qwen/qwen3.8-27b',
     'llama-3.3-70b-versatile',
-    'meta-llama/llama-4-maverick-17b-128e-instruct',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
     'openai/gpt-oss-20b',
     'llama-3.1-8b-instant'
   ],
   CORE_VISION: [
+    'qwen/qwen3.8-27b',
     'meta-llama/llama-4-maverick-17b-128e-instruct',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
     'meta-llama/llama-3.2-90b-vision-instruct-preview'
   ],
 
@@ -83,14 +83,12 @@ window.KEO_CONFIG = {
 
   /* ===== Firebase (auth + RTDB) ===== */
   FIREBASE: {
-    apiKey: "AIzaSyC0lwVRTBPA3yxnZ3wuqvyfQJbJP-AVNJo",
-    authDomain: "kareem-8ed77.firebaseapp.com",
-    databaseURL: "https://kareem-8ed77-default-rtdb.firebaseio.com",
-    projectId: "kareem-8ed77",
-    storageBucket: "kareem-8ed77.firebasestorage.app",
-    messagingSenderId: "557227389584",
-    appId: "1:557227389584:web:557227389584",
-    measurementId: "G-919VM45PXW"
+    apiKey: "AIzaSyAG7_Qd_K9fLf30MKHMMp_vGQITauvGanM",
+    authDomain: "seismic-tube-xgcdj.firebaseapp.com",
+    projectId: "seismic-tube-xgcdj",
+    storageBucket: "seismic-tube-xgcdj.firebasestorage.app",
+    messagingSenderId: "747543692022",
+    appId: "1:747543692022:web:8bce63094e66d66488a2d7"
   },
 
   /* ===== Owner / admin ===== */
