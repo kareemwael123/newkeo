@@ -83,13 +83,12 @@ window.KEO_CONFIG = {
 
   /* ===== Firebase (auth + RTDB) ===== */
   FIREBASE: {
-    apiKey: "AIzaSyAG7_Qd_K9fLf30MKHMMp_vGQITauvGanM",
-    authDomain: "seismic-tube-xgcdj.firebaseapp.com",
-    databaseURL: "https://seismic-tube-xgcdj-default-rtdb.firebaseio.com",
-    projectId: "seismic-tube-xgcdj",
-    storageBucket: "seismic-tube-xgcdj.firebasestorage.app",
-    messagingSenderId: "747543692022",
-    appId: "1:747543692022:web:8bce63094e66d66488a2d7"
+  apiKey: "AIzaSyAG7_Qd_K9fLf30MKHMMp_vGQITauvGanM",
+  authDomain: "seismic-tube-xgcdj.firebaseapp.com",
+  projectId: "seismic-tube-xgcdj",
+  storageBucket: "seismic-tube-xgcdj.firebasestorage.app",
+  messagingSenderId: "747543692022",
+  appId: "1:747543692022:web:8bce63094e66d66488a2d7"
   },
 
   /* ===== Owner / admin ===== */
