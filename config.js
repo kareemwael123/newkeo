@@ -85,6 +85,7 @@ window.KEO_CONFIG = {
   FIREBASE: {
     apiKey: "AIzaSyAG7_Qd_K9fLf30MKHMMp_vGQITauvGanM",
     authDomain: "seismic-tube-xgcdj.firebaseapp.com",
+    databaseURL: "https://seismic-tube-xgcdj-default-rtdb.firebaseio.com",
     projectId: "seismic-tube-xgcdj",
     storageBucket: "seismic-tube-xgcdj.firebasestorage.app",
     messagingSenderId: "747543692022",
