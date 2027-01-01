@@ -4195,10 +4195,14 @@ let signup = false;
     }
   }catch(err){ showAuthError(err); }
 });
- $('#btnGoogle').onclick = async ()=>{
+$('#btnGoogle').onclick = async ()=>{
   if(!auth) return toast('Firebase unavailable','err');
-    try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch(err){ showAuthError(err); }
+};
 ```[cite: 1]
+
+تأكد بس إن مفيش قوس زيادة `}` أو ناقص بعده، وجرّب تعمل Refresh وهيرجع يشتغل من غير أخطاء syntax.
 catch(err){ showAuthError(err); }
 };
 /* ================== session ================== */
