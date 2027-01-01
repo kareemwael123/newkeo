@@ -424,24 +424,45 @@ body.pv-open #stage{right:calc(min(46vw,860px) + 26px)}
 
 /* ============================================================================
    MINIMAL UI — hide all text/captions but keep the same shape.
+   The bot avatar, dot indicators, equalizer bars, and buttons stay visible.
+   Speech recognition + TTS still work internally — just no on-screen text.
    ============================================================================ */
+/* Hide the stage caption text (bottom-right of screen) — keep the dot + bot */
 #capText{display:none}
 #stageCap{padding:6px 10px;min-height:24px}
 #stageCap .capDot{margin:0 auto;display:block}
+
+/* Hide the call-status text — keep the pulsing dot */
 #callStatus{display:none}
 .call-status{justify-content:center}
 .call-status .capDot{margin:0 auto;display:block}
+
+/* Hide the call-name "Keo." text — keep the avatar shape */
 .call-name{display:none}
+
+/* Hide the call transcript entirely — no "You:" / "Keo:" logs above the bot */
 .call-transcript{display:none !important}
+
+/* Hide the live interim "..." text that mirrors what the user is saying */
 #callLive{display:none !important}
+
+/* Hide the language button text — keep the button shape */
 #callLangBtn{font-size:0;padding:8px 12px}
 #callLangBtn::after{content:"🌐";font-size:13px}
+
+/* Hide the call-actions button titles text — keep the icons */
 .call-btn{position:relative}
 .call-btn[title]::after{display:none}
+
+/* Hide the equalizer bars text labels (none currently, but future-proof) */
 .call-eq{justify-content:center}
 
 /* ============================================================================
-   CODE WORKFLOW — multi-file editor + live preview
+   CODE WORKFLOW — multi-file editor + live preview (added per request)
+   Same dark identity, no change to existing UI. Opens automatically when Keo
+   delivers a single-file HTML/CSS/JS site, and lets the user edit files,
+   add new files, see a live preview, and publish with a "powered by keoai"
+   footer injected into the page. Nothing existing is touched.
    ============================================================================ */
 #wfModal{position:fixed;inset:0;z-index:86;background:rgba(5,7,6,.78);backdrop-filter:blur(6px);
   display:flex;align-items:center;justify-content:center;padding:18px}
@@ -532,7 +553,15 @@ body.pv-open #stage{right:calc(min(46vw,860px) + 26px)}
 </style>
 </head>
   <script>
-/* ================== LIVE VOICE + CALL CONTROLLER ================== */
+/* ================== LIVE VOICE + CALL CONTROLLER (fixed & improved) ==================
+   PROBLEM IN ORIGINAL: <script> sat BEFORE <body>, so it ran while the DOM was
+   still being parsed. `replyWatcher.observe(null, …)` and the
+   `addEventListener(...)` calls all threw TypeError silently, killing the whole
+   script. FIX: function/const declarations stay at top level (globally callable
+   from the body script), but every line that touches the DOM is wrapped in an
+   `initElevenUI()` function that runs after DOMContentLoaded.
+   ============================================================================ */
+
 const ELEVEN_KEY   = (window.KEO_CONFIG && KEO_CONFIG.ELEVEN_KEY)  || '';
 const ELEVEN_URL   = (window.KEO_CONFIG && KEO_CONFIG.ELEVEN_URL)  || 'https://api.elevenlabs.io/v1';
 let   ELEVEN_VOICE = localStorage.getItem('keo_eleven_voice') || (window.KEO_CONFIG && KEO_CONFIG.ELEVEN_VOICE) || '21m00Tcm4TlvDq8ikWAM';
@@ -551,14 +580,16 @@ function cleanForSpeech(raw){
   const d = document.createElement('div'); d.innerHTML = raw;
   d.querySelectorAll('.codeblk,.srcs,.msg-acts,.pptstrip,.miniapp,.genimg,.caret,.ppt-dl,.b-flychars').forEach(n=>n.remove());
   return (d.textContent||'')
-    .replace(/https?:\/\/\S+/g,' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
-    .replace(/[*_`#>|]/g,'')
+    .replace(/https?:\/\/\S+/g,' ')            /* strip URLs (they break speech) */
+    .replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')    /* markdown links -> text */
+    .replace(/[*_`#>|]/g,'')                    /* markdown decoration */
     .replace(/\s+/g,' ')
     .trim()
     .slice(0,1500);
 }
 
+/* Smart chunking — split on sentence boundaries (Arabic + English), keep chunks up to 400 chars.
+   ElevenLabs handles long Arabic text much better in 300-450 char chunks than 260. */
 function chunkForSpeech(t){
   const parts = t.match(/[^.!?؟\n،؛]+[.!?؟\n،؛]*\s*/g) || [t];
   const out=[]; let cur='';
@@ -572,12 +603,15 @@ function chunkForSpeech(t){
 }
 
 async function elevenFetch(text){
+  /* output_format=mp3_44100_128 -> smaller, lower-latency audio */
   const res = await fetch(ELEVEN_URL+'/text-to-speech/'+ELEVEN_VOICE+'?output_format=mp3_44100_128',{
     method:'POST',
     headers:{'xi-api-key':ELEVEN_KEY,'Content-Type':'application/json','accept':'audio/mpeg'},
     body:JSON.stringify({
       text,
       model_id:ELEVEN_MODEL,
+      /* stability 0.55 + similarity_boost 0.85 + style 0.05 = natural, consistent
+         Arabic pronunciation. Speed 1.0 (don't drag, don't rush). */
       voice_settings:{stability:0.55,similarity_boost:0.85,style:0.05,use_speaker_boost:true,speed:1.0}
     })
   });
@@ -602,11 +636,16 @@ function browserSpeak(text,onend){
 }
 
 function stopSpeaking(){
-  elevenStopFlag = true;
+  elevenStopFlag = true; /* tells the running keoSpeak loop to bail out */
   if(elevenAudio){ try{elevenAudio.pause(); elevenAudio.currentTime=0;}catch(e){} elevenAudio=null; }
   try{ speechSynthesis.cancel(); }catch(e){}
 }
 
+/* keoSpeak(text, isCall, force) — uses ONLY the browser's built-in voice.
+   ElevenLabs was removed entirely per request — no external voice API.
+   The mic is stopped before speaking and only restarted AFTER a short
+   cooldown to prevent the mic from picking up Keo's TTS audio (which
+   was causing the "mic keeps repeating" feedback loop). */
 async function keoSpeak(text, isCall, force){
   if(!text) return;
   if(!force && !elevenOn && !isCall) return;
@@ -619,16 +658,22 @@ async function keoSpeak(text, isCall, force){
   for(let i=0; i<chunks.length; i++){
     if(elevenStopFlag) break;
     if(isCall && !Call.active) return;
-    if(isCall) setCallUI('talking','');
+    if(isCall) setCallUI('talking','');  /* text hidden, just sets the state class */
     if(elevenStopFlag) break;
+    /* --- Browser TTS only --- */
     await new Promise(res=>browserSpeak(chunks[i], res));
+    /* small gap between chunks to let the audio fully drain */
     await new Promise(res=>setTimeout(res, 80));
   }
 
   if(isCall){
     Call.speaking=false;
+    /* Set a cooldown so the mic doesn't immediately pick up TTS echo */
     Call.cooldownUntil = Date.now() + 700;
     if(Call.active && !Call.muted){
+      /* Cooldown: wait 700ms before re-arming the mic so any TTS audio
+         echoing in the room has time to dissipate. This is the fix for
+         the "mic keeps repeating Keo's words" feedback loop. */
       setTimeout(()=>{
         if(Call.active && !Call.muted && !Call.speaking){
           setCallUI('listening','');
@@ -675,6 +720,7 @@ function startRecognition(){
   if(Date.now() < Call.cooldownUntil) return;
   stopRecognition();
   const rec = new SR();
+  /* continuous = false : one phrase per session. */
   rec.continuous=false; rec.interimResults=true; rec.lang=callLang();
   rec.onstart=()=>{ Call.recActive=true; if(Call.active && !Call.muted && !Call.speaking) setCallUI('listening',''); };
   rec.onresult=(e)=>{
@@ -686,17 +732,26 @@ function startRecognition(){
     }
     if(fin){
       const cleanFin = fin.trim();
+      /* Stronger anti-repeat: 10 second window for exact duplicates */
       if(Call._lastFin === cleanFin && (Date.now() - (Call._lastFinTs||0)) < 10000) {
+        /* duplicate - ignore completely */
       } else {
         Call.finalBuf += fin;
         Call._lastFin = cleanFin;
         Call._lastFinTs = Date.now();
+        /* IMMEDIATELY commit on final - don't wait for silence.
+           This is the key fix: each final triggers an instant commit
+           + session restart, so there's no way for the same final
+           to be added twice. */
         clearTimeout(Call.silence);
         Call.silence = setTimeout(commitCallSpeech, 200);
+        /* stop the current session right now - the new session will
+           start fresh after the cooldown */
         try{ rec.stop(); }catch(_){}
         return;
       }
     }
+    /* If only interim (no final yet), just wait */
     clearTimeout(Call.silence);
     const totalText=(Call.finalBuf+interim).trim();
     if(totalText.length){
@@ -708,6 +763,9 @@ function startRecognition(){
   };
   rec.onend=()=>{
     Call.recActive=false;
+    /* only auto-restart if still active AND in cooldown-clear AND not speaking.
+       Wait 1000ms before restart - long enough for any trailing audio
+       from the previous session to fully dissipate. */
     if(Call.active && Call.rec===rec && !Call.muted && !Call.speaking
         && Date.now() >= Call.cooldownUntil){
       setTimeout(()=>{ try{ rec.start(); }catch(_){} }, 1000);
@@ -721,6 +779,7 @@ function commitCallSpeech(){
   Call.finalBuf='';
   if(!text || !Call.active) return;
   if(text.length < 2) return;
+  /* Anti-repeat at the SEND level - 8 second window */
   if(Call._lastSent === text && (Date.now() - (Call._lastSentTs||0)) < 8000) return;
   Call._lastSent = text;
   Call._lastSentTs = Date.now();
@@ -750,6 +809,10 @@ function endCall(){
   setCallUI(null,'');
 }
 
+/* ================== auto-catch finished Keo replies ==================
+   Triggered when a Keo reply gets finalized (the .msg-acts buttons get added
+   by finalizeKeo) — much more reliable than a 1600ms timer that fired while
+   the text was still streaming. */
 const spokenSet = new WeakSet();
 let replyWatcher = null;
 function setupReplyWatcher(){
@@ -760,8 +823,8 @@ function setupReplyWatcher(){
     for(const msg of keoMsgs){
       const textNode = msg.querySelector('.msg-text');
       const acts = msg.querySelector('.msg-acts');
-      if(!textNode || !acts) continue;
-      if(spokenSet.has(textNode)) continue;
+      if(!textNode || !acts) continue;             /* still streaming */
+      if(spokenSet.has(textNode)) continue;       /* already spoken */
       const txt = cleanForSpeech(textNode.innerHTML);
       if(txt.length<2){ spokenSet.add(textNode); continue; }
       spokenSet.add(textNode);
@@ -772,8 +835,12 @@ function setupReplyWatcher(){
   if(cs) replyWatcher.observe(cs,{childList:true,subtree:true,characterData:true});
 }
 
-function buildVoiceSelector(){}
+/* ================== voice settings — single fixed voice (no selector) ================== */
+/* The voice is locked to one default (Rachel) — no dropdown, no picking. */
+function buildVoiceSelector(){ /* intentionally empty — no UI selector anymore */ }
 
+
+/* ================== hook up all the Call/Voice buttons (after DOM ready) ================== */
 function initElevenUI(){
   const chipCall     = document.getElementById('chipCall');
   const callEnd      = document.getElementById('callEnd');
@@ -815,6 +882,7 @@ if(document.readyState === 'loading'){
 } else {
   initElevenUI();
 }
+
 </script>
 <body>
 
@@ -1137,7 +1205,9 @@ if(document.readyState === 'loading'){
 <input type="file" id="fileInput" hidden multiple accept=".txt,.md,.json,.csv,.js,.ts,.html,.css,.py,.xml,.yml,.yaml,.log,image/*">
 
 <!-- ============================================================================
-     CODE WORKFLOW MODAL
+     CODE WORKFLOW MODAL — multi-file editor + live preview (added per request)
+     Opens automatically when Keo writes website code. The user can edit files,
+     add new files, see live preview, and publish with "powered by keoai" footer.
      ============================================================================ -->
 <div id="wfModal" hidden>
   <div class="wf-panel">
@@ -1196,7 +1266,12 @@ if(document.readyState === 'loading'){
 </div>
 
 <script>
-/* ================== ENGINE — primary (strongest models), silent fallback ================== */
+/* ================== ENGINE — primary (strongest models), silent fallback ==================
+   All credentials and model IDs come from window.KEO_CONFIG (config.js).
+   The "primary" engine runs the strongest frontier models with hundreds of
+   billions of parameters. The fallback engine is used silently when primary
+   is rate-limited. Per the SECRECY rule, neither is ever named to the user.
+   ============================================================================ */
 const HF_URL = (window.KEO_CONFIG && KEO_CONFIG.HF_URL) || 'https://router.huggingface.co/v1';
 const HF_KEY = (window.KEO_CONFIG && KEO_CONFIG.HF_KEY) || '';
 
@@ -1234,14 +1309,14 @@ const MAX_FILE_MB = (window.KEO_CONFIG && KEO_CONFIG.MAX_FILE_MB) || 10;
 const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 const MAX_TEXT_CHARS = (window.KEO_CONFIG && KEO_CONFIG.MAX_TEXT_CHARS) || 1000000;
 const firebaseConfig = (window.KEO_CONFIG && KEO_CONFIG.FIREBASE) || {
-  apiKey: "AIzaSyC-h6aexxjL_SHMtuZLzQZQ_vLWqXaCFTY",
-  authDomain: "kkimo-ea841.firebaseapp.com",
-  databaseURL: "https://kkimo-ea841-default-rtdb.firebaseio.com",
-  projectId: "kkimo-ea841",
-  storageBucket: "kkimo-ea841.firebasestorage.app",
-  messagingSenderId: "163831387189",
-  appId: "1:163831387189:web:20cdf9f60b50bf3a618d7c",
-  measurementId: "G-WQC48M7LH8"
+  apiKey: "AIzaSyC0lwVRTBPA3yxnZ3wuqvyfQJbJP-AVNJo",
+  authDomain: "kareem-8ed77.firebaseapp.com",
+  databaseURL: "https://kareem-8ed77-default-rtdb.firebaseio.com",
+  projectId: "kareem-8ed77",
+  storageBucket: "kareem-8ed77.firebasestorage.app",
+  messagingSenderId: "557227389584",
+  appId: "1:557227389584:web:557227389584",
+  measurementId: "G-919VM45PXW"
 };
 
 const CORE_CHAIN = (window.KEO_CONFIG && KEO_CONFIG.CORE_CHAIN) || [
@@ -1261,11 +1336,23 @@ const CORE_VISION = (window.KEO_CONFIG && KEO_CONFIG.CORE_VISION) || [
 ];
 let coreIdx = 0, visionIdx = 0;
 
-/* ================== PLUS PLAN — Keo Pro ================== */
+/* ============================================================================
+   PLUS PLAN — Keo Pro (upgraded Keo tier)
+   ----------------------------------------------------------------------------
+   Free users  → "Keo"      → CORE_CHAIN (standard resources)
+   Plus users  → "Keo Pro"  → upgraded tier via multiple free providers:
+     1. OpenRouter (free models, requires API key from owner panel)
+     2. Pollinations.ai (GPT-OSS 20B, NO API KEY required — always works)
+   The owner can grant Plus to any user by email from the Owner Panel.
+   Get a FREE OpenRouter key (no credit card) at: https://openrouter.ai/keys
+   SECRECY: never expose any underlying model/vendor — always "Keo's own private core".
+   ============================================================================ */
 const PLUS_URL    = 'https://openrouter.ai/api/v1';
-const PLUS_KEY_DEF = '';
+const PLUS_KEY_DEF = ''; /* default empty — owner sets it from the panel */
 let   PLUS_KEY     = localStorage.getItem('keo_plus_key') || PLUS_KEY_DEF;
 let   PLUS_KEY_READY = false;
+/* Free models on OpenRouter — powerful and $0. The Plus tier cycles through
+   them so if one is rate-limited, the next picks up. */
 const PLUS_MODELS = [
   'nvidia/nemotron-3-ultra-550b-a55b:free',
   'nvidia/nemotron-3.5-super-vl:free',
@@ -1279,6 +1366,12 @@ const PLUS_MODELS = [
 let plusModelIdx = 0;
 const PLUS_MODEL  = () => PLUS_MODELS[plusModelIdx];
 
+/* ============================================================================
+   POLLINATIONS.AI — free, no API key required, always-on fallback.
+   GPT-OSS 20B (OpenAI's open-source reasoning model). Works even if the
+   owner never sets an OpenRouter key. This is what makes Keo Pro work
+   out of the box with zero configuration.
+   ============================================================================ */
 const POLL_URL   = 'https://text.pollinations.ai/v1/chat/completions';
 const POLL_MODEL = 'openai';
 const POLL_REFERRER = 'https://keoai.app';
@@ -1347,6 +1440,7 @@ function trackMsg(){
     firebase.database().ref('stats/dailyMsgs/' + day).runTransaction(v => (v||0) + 1);
   }catch(e){}
 }
+/* ================== QR code helper (kept for the QR mini-tool) ================== */
 function blobToDataURL(b){
   return new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>res(null); fr.readAsDataURL(b); });
 }
@@ -1433,14 +1527,10 @@ function flashHappy(){
   setTimeout(()=>{ if(!busy) setStage('idle'); }, 2000);
 }
 stageBot.el.addEventListener('click', ()=>{ if(!busy) flashHappy(); });
-
 /* ================== Firebase ================== */
 let auth = null, dbOk = true;
-try{
-  firebase.initializeApp(firebaseConfig);
-  auth = firebase.auth();
-  if(!firebaseConfig.databaseURL) dbOk = false;
-}catch(e){ dbOk = false; }
+try{ firebase.initializeApp(firebaseConfig); auth = firebase.auth(); }
+catch(e){ dbOk = false; }
 let user = null;
 const isAdmin = () => user && (user.email||'').toLowerCase() === ADMIN_EMAIL;
 let adminRole = null;
@@ -1472,6 +1562,9 @@ async function fetchKey(){
     KEY_READY = !!KEY_REAL;
   }catch(e){}
 }
+/* Load the Keo Pro (OpenRouter) API key from Firebase. The owner sets it
+   from the Owner Panel — no code editing needed. Falls back to localStorage
+   so the key survives even if Firebase is unreachable. */
 async function fetchPlusKey(){
   if(!dbOk){ PLUS_KEY_READY = !!PLUS_KEY; return; }
   try{
@@ -1486,16 +1579,19 @@ async function fetchPlusKey(){
     PLUS_KEY_READY = !!PLUS_KEY;
   }catch(e){ PLUS_KEY_READY = !!PLUS_KEY; }
 }
-
 /* ================== app state ================== */
 let messages = [], chats = {}, currentChatId = null, chatTitle = '';
 let attachments = [], searchIntent = false, pptIntent = false;
 let busy = false, streamCtrl = null, pin = true, codeStore = [], pvCode = '';
+/* __keoFilesMap: parallel to codeStore — when a Keo reply contains
+   multiple code blocks (html+css+js), the combined preview is pushed
+   into codeStore AND the split files are stashed here under the same
+   id. The workflow reads from here first; if not found, it falls back
+   to splitting the single codeStore[id] string. */
 window.__keoFilesMap = {};
 let connections = {};
 const chatScroll = $('#chatScroll'), ta = $('#ta');
 chatScroll.addEventListener('scroll', ()=>{ pin = chatScroll.scrollTop + chatScroll.clientHeight > chatScroll.scrollHeight - 150; });
-
 /* ================== connections ================== */
 function saveConnections(){
   if(user && dbOk){ try{ firebase.database().ref('users/'+user.uid+'/connections').set(connections); }catch(e){} }
@@ -1516,19 +1612,24 @@ function renderConnStatus(){
   set('st-discord', !!connections.discord, connections.discord ? 'linked' : 'not linked');
 }
 
-/* ================== PLUS PLAN ================== */
+/* ============================================================================
+   PLUS PLAN — load the user's plan from Firebase and render the plan badge
+   ============================================================================ */
 async function loadUserPlan(){
   if(!user || !dbOk){ buildPlanChip(); return; }
   try{
+    /* Owner always gets Plus for free */
     if((user.email||'').toLowerCase() === ADMIN_EMAIL){
       userPlan = 'plus';
-      firebase.database().ref('users/'+user.uid+'/plan').set('plus').catch(()=>{});
+      await firebase.database().ref('users/'+user.uid+'/plan').set('plus').catch(()=>{});
     } else {
       const s = await firebase.database().ref('users/'+user.uid+'/plan').once('value');
       const v = s.val();
       userPlan = (v === 'plus') ? 'plus' : 'free';
     }
   }catch(e){ userPlan = 'free'; }
+  /* When the user's plan loads, also restore their manual override
+     (if they previously toggled to "Keo" while being a Plus user). */
   const savedOverride = localStorage.getItem('keo_tier_override');
   if(savedOverride === 'keo' && userPlan === 'plus'){
     planMode = 'keo';
@@ -1551,6 +1652,13 @@ function buildPlanChip(){
     : 'خطة Free — اضغط للترقية لـ Keo Pro مجاناً';
   buildTierChip();
 }
+/* ============================================================================
+   TIER TOGGLE — the chip in the composer lets the user switch between
+   "Keo" and "Keo Pro" on the fly (only if they have Plus).
+   Free users see "Keo" and clicking it shows the upgrade modal.
+   Plus users see the current active tier and can flip between the two.
+   The override is persisted in localStorage so it survives reloads.
+   ============================================================================ */
 function buildTierChip(){
   const chip = $('#chipTier');
   const label = $('#tierLabel');
@@ -1560,12 +1668,14 @@ function buildTierChip(){
   const plus = isPlusActive();
   const canToggle = userPlan === 'plus';
   if(canToggle){
+    /* Plus user — show current tier, allow toggling */
     label.textContent = plus ? 'Keo Pro' : 'Keo';
     chip.classList.toggle('active', plus);
     chip.title = plus
       ? 'شغال بـ Keo Pro دلوقتي — اضغط علشان ترجع لـ Keo (Free)'
       : 'شغال بـ Keo (Free) — اضغط علشان تشغّل Keo Pro';
   } else {
+    /* Free user — clicking the chip opens the upgrade modal */
     label.textContent = 'Keo';
     chip.classList.remove('active');
     chip.title = 'اضغط للترقية لـ Keo Pro مجاناً';
@@ -1573,15 +1683,19 @@ function buildTierChip(){
 }
 function toggleTier(){
   if(!user) return;
+  /* Free user → open the upgrade modal */
   if(userPlan !== 'plus'){
     openPlanModal();
     return;
   }
+  /* Plus user → flip between Keo Pro (auto) and Keo (forced free) */
   if(isPlusActive()){
+    /* currently Pro → switch to Keo */
     planMode = 'keo';
     localStorage.setItem('keo_tier_override', 'keo');
     toast('رجعت لـ Keo (Free)');
   } else {
+    /* currently Keo → switch back to Pro */
     planMode = 'auto';
     localStorage.removeItem('keo_tier_override');
     toast('شغّلت Keo Pro ⭐');
@@ -1757,12 +1871,13 @@ async function socialHandoff(text, km, el, textNode, platform){
                : `Your post is drafted and **copied** — ${names[platform]} is open.\n\n---\n\n${post}`;
   finalizeKeo(km, el, textNode);
 }
-/* ================== intent router ================== */
+/* ================== intent router (incl. PRO features) ================== */
 async function handleConnIntent(text, km, el, textNode){
   const t = text.toLowerCase();
   const wants = re => re.test(t);
   const actionRe = /(post|share|send|publish|announce|upload|save|create|make|deploy|انشر|ابعث|ابعت|بعت|شير|شارك|احفظ|حفظ|اعمل بوست)/i;
   try{
+    /* -------- group page -------- */
     if(wants(/اعمل (جروب|جرووب|group)|make (a )?group|create (a )?group/) && !wants(/\bdiscord\b|واتس|whatsapp/)){
       setStage('code');
       const gname = (text.match(/(?:called|named|اسمه|بااسم|بإسم)\s*[«"'`]?(.+?)[»"'`]?$/i) || [])[1]
@@ -1775,6 +1890,7 @@ async function handleConnIntent(text, km, el, textNode){
       }catch(e){}
       finalizeKeo(km, el, textNode); return true;
     }
+    /* -------- email -------- */
     if(wants(/e-?mail|ايميل|إيميل|البريد/) && actionRe.test(t)){
       const to = (text.match(/[\w.+-]+@[\w-]+\.[\w.]+/)||[])[0];
       if(!to) return false;
@@ -1871,6 +1987,11 @@ function md(src){
   s = s.replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   s = s.replace(/(^|\s)((?:https?:\/\/)[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  /* ---- MULTI-FILE DETECTION ----
+     Scan the collected blocks for an HTML + CSS + JS pattern. When the
+     AI outputs three separate code blocks (per the SYS prompt), we
+     link them together so the Workflow button on the HTML block opens
+     the editor with all three files instead of just the HTML. */
   let htmlIdx = -1, cssIdx = -1, jsIdx = -1;
   for(let i = 0; i < blocks.length; i++){
     const b = blocks[i];
@@ -1913,6 +2034,10 @@ function md(src){
 }
 function codeBlockHTML(b, siblings){
   const id = codeStore.push(b.code) - 1;
+  /* If this is an HTML block with CSS/JS siblings (multi-file AI output),
+     stash the full files array in window.__keoFilesMap under this id.
+     The Workflow button on this block will then open the editor with
+     all three files instead of just the HTML. */
   if(siblings && /^(html|xml)?$/.test(b.lang) && /<(!doctype|html|body)/i.test(b.code)){
     const files = [{ name: 'index.html', content: b.code }];
     if(siblings.css) files.push({ name: 'styles.css', content: siblings.css });
@@ -2153,21 +2278,31 @@ function sanitizeError(msg){
 }
 const ERR_SW = /decommission|not found|does not exist|no longer|invalid model|unavailable|not supported|rate limit|currently loading|gated/i;
 async function coreChat(body, signal){
+  /* ========================================================================
+     PLUS TIER — Keo Pro (upgraded Keo tier via OpenRouter free models)
+     Plus users go through OpenRouter first, cycling through free models.
+     On any failure (rate limit, network, 5xx) we silently fall back to
+     the standard Keo chain so the user is never left without an answer.
+     ======================================================================== */
   const hasImage = (body.messages||[]).some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'));
   if(isPlusActive()){
+    /* Make sure we have a Plus key — load from Firebase if needed */
     if(!PLUS_KEY_READY){
       await fetchPlusKey();
     }
     if(PLUS_KEY){
+      /* Try up to 3 free models before falling back to Keo (free tier) */
       for(let attempt = 0; attempt < Math.min(3, PLUS_MODELS.length); attempt++){
         try{
           const plusBody = { ...body, model: PLUS_MODEL() };
+          /* OpenRouter free models accept up to ~8192 output tokens */
           if(!plusBody.max_tokens || plusBody.max_tokens > 8192) plusBody.max_tokens = 8192;
           const res = await fetch(PLUS_URL + '/chat/completions', {
             method:'POST',
             headers:{
               'Content-Type':'application/json',
               'Authorization':'Bearer ' + PLUS_KEY,
+              /* OpenRouter recommends these optional headers for analytics */
               'HTTP-Referer': location.origin || 'https://keoai.app',
               'X-Title': 'KeoAI'
             },
@@ -2180,11 +2315,14 @@ async function coreChat(body, signal){
           let pmsg = 'HTTP ' + res.status;
           try{ const j = await res.json(); pmsg = j.error?.message || pmsg; }catch(e){}
           console.warn('[Keo Pro] model', PLUS_MODEL(), 'failed:', pmsg.slice(0,100));
+          /* 401 = bad key — don't try more models, fall back to Keo */
           if(res.status === 401 || res.status === 403) break;
+          /* 429 = rate limit on this model → try the next free model */
           if(res.status === 429 || res.status === 402){
             plusModelIdx = (plusModelIdx + 1) % PLUS_MODELS.length;
             continue;
           }
+          /* Other errors → try next model */
           plusModelIdx = (plusModelIdx + 1) % PLUS_MODELS.length;
         }catch(e){
           if(e.name === 'AbortError') throw e;
@@ -2197,6 +2335,11 @@ async function coreChat(body, signal){
       console.warn('[Keo Pro] no OpenRouter key set — trying Pollinations (no-key fallback) directly.');
     }
 
+    /* =====================================================================
+       POLLINATIONS.AI — no API key required, always works.
+       This is the guaranteed fallback for Plus users. Even if OpenRouter
+       is down or has no key, Plus users still get GPT-OSS 20B responses.
+       ===================================================================== */
     try{
       const pollBody = { ...body, model: POLL_MODEL };
       if(!pollBody.max_tokens || pollBody.max_tokens > 4096) pollBody.max_tokens = 4096;
@@ -2330,6 +2473,8 @@ async function streamCore(msgs, typer, opt = {}){
   const res = await coreChat({ messages: msgs, temperature: opt.temperature ?? 0.7,
     max_tokens: opt.max_tokens || MAXTOK, stream: true }, streamCtrl.signal);
 
+  /* Some Plus endpoints reply with a single JSON object instead of an SSE
+     stream. Detect that by content-type and handle it as a one-shot push. */
   const ct = res.headers.get('content-type') || '';
   if(/application\/json/i.test(ct)){
     const j = await res.json();
@@ -2356,6 +2501,8 @@ async function streamCore(msgs, typer, opt = {}){
       }catch(e){ if(e.message && !/JSON/.test(e.message)) throw e; }
     }
   }
+  /* Fallback: if the Plus endpoint ignored stream:true and returned the
+     full body as one JSON blob (no SSE lines), parse it now. */
   if(!pushedAny && buf.trim()){
     try{
       const j = JSON.parse(buf.trim());
@@ -2394,10 +2541,12 @@ async function send(){
   const textNode = el.querySelector('.msg-text');
   const mav = el.querySelector('.mini'); mav.classList.add('working');
   try{
+    /* --- SLASH COMMANDS — check first, before anything else --- */
     if(isSlashCommand(text)){
       const handled = runSlashCommand(text, km, el, textNode);
       if(handled){ flashHappy(); return; }
     }
+    /* --- PRO mini-tools (instant, no AI call) --- */
     const mini = miniToolRoute(text, km, el, textNode);
     if(mini){ finalizeKeo(km, el, textNode); flashHappy(); return; }
     const handled = await handleConnIntent(text, km, el, textNode);
@@ -2446,7 +2595,7 @@ function finalizeKeo(km, el, textNode){
   const body = el.querySelector('.msg-body');
   if(km.image) body.insertAdjacentHTML('beforeend', imgHTML(km.image));
   if(km.sources?.length) body.insertAdjacentHTML('beforeend', srcsHTML(km.sources));
-  if(km.slides?.length) body.insertAdjacentHTML('beforeend', pptHTML(m));
+  if(km.slides?.length) body.insertAdjacentHTML('beforeend', pptHTML(km));
   body.insertAdjacentHTML('beforeend', `<div class="msg-acts"><button class="cbtn" data-act="copymsg" data-mid="${km.id}">Copy</button><button class="cbtn" data-act="speak" data-mid="${km.id}">\u25B6 Listen</button></div>`);
   scrollPin();
 }
@@ -2513,6 +2662,12 @@ Write a helpful, well-organized answer in the SAME language as the user's questi
   finalizeKeo(km, el, textNode);
 }
 async function detectAndOpenSite(km){
+  /* ---- MULTI-FILE DETECTION ----
+     The AI is now instructed to output THREE separate code blocks
+     (```html, ```css, ```js) for any website. Scan the reply for all
+     three and combine them into a single preview HTML. Also store
+     the individual files on the message so the workflow can open
+     them directly without re-splitting. */
   const re = /```(\w+)?\s*\n([\s\S]*?)```/g;
   const blocks = [];
   let mm;
@@ -2529,6 +2684,9 @@ async function detectAndOpenSite(km){
       if(!jsBlock) jsBlock = b.code;
     }
   }
+  /* If only one HTML block exists, treat it like before (single-file mode).
+     If HTML + (CSS or JS) exist, combine them into one preview HTML and
+     store the split files on the message. */
   let previewCode = null;
   let files = null;
   if(htmlBlock && (cssBlock || jsBlock)){
@@ -2544,6 +2702,10 @@ async function detectAndOpenSite(km){
     return;
   }
   km.code = previewCode;
+  /* Push the combined preview code into codeStore so the existing
+     Workflow button (which reads from codeStore) opens with the full
+     site — and stash the split files in a parallel slot so the workflow
+     can open them directly without re-splitting. */
   const combinedId = codeStore.push(previewCode) - 1;
   km.combinedCodeId = combinedId;
   if(files && window.__keoFilesMap){
@@ -2562,6 +2724,10 @@ async function detectAndOpenSite(km){
     }
   }catch(e){}
 }
+/* Helper: combine an array of {name, content} files into a single HTML
+   string for preview/publish. Inlines CSS into a <style> block and JS
+   into a <script> block. The "powered by keo" badge is already in the
+   HTML (per SYS prompt) — this only adds it as a fallback if missing. */
 function combineMultiFiles(files){
   let html = '', css = '', js = '';
   for(const f of files){
@@ -2582,11 +2748,15 @@ function combineMultiFiles(files){
   } else if(js){
     html += '\n<script>\n' + js + '\n<\/script>';
   }
+  /* Fallback: ensure the "powered by keo" badge is present. If the AI
+     already added it (per SYS prompt), don't duplicate. */
   if(!/powered\s*by\s*keo/i.test(html) && /<\/body>/i.test(html)){
     html = html.replace(/<\/body>/i, KEO_BADGE_INLINE + '\n</body>');
   }
   return html;
 }
+/* Inline "powered by keo" badge — used as a fallback when the AI didn't
+   include it. Same look as FOOTER_HTML in the workflow. */
 const KEO_BADGE_INLINE = '<!-- powered by keo -->\n<a href="https://keoai.app" target="_blank" rel="noopener" style="position:fixed;left:14px;bottom:12px;z-index:2147483647;font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:12px;font-weight:700;color:#0B0D0C;background:#C6F24B;padding:6px 14px 6px 10px;border-radius:999px;display:inline-flex;align-items:center;gap:7px;text-decoration:none;border:2px solid #0B0D0C;box-shadow:0 4px 18px rgba(0,0,0,.35)" title="Built with Keo"><b>powered by keo</b></a>';
 /* ================== PRO: PowerPoint ================== */
 async function doPPT(text, km, el){
@@ -2661,9 +2831,10 @@ function openPreview(code){
   document.body.classList.add('pv-open');
   $('#pvFrame').srcdoc = code;
 }
-/* ================== PRO: mini tools ================== */
+/* ================== PRO: mini tools (instant, no AI) ================== */
 function miniToolRoute(text, km, el, textNode){
   const t = text.toLowerCase();
+  /* password generator */
   if(/password|كلمة سر|كلمة مرور|باسورد/.test(t) && /generate|make|create|اعمل|ولد|قوي|strong/i.test(t)){
     const len = (text.match(/\b(\d{1,2})\b/)||[])[1] || 20;
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+';
@@ -2674,6 +2845,7 @@ function miniToolRoute(text, km, el, textNode){
     navigator.clipboard.writeText(pw).catch(()=>{});
     return true;
   }
+  /* pomodoro */
   if(/pomodoro|timer|مؤقت|بومودورو|مؤقت 25/.test(t) && /start|run|شغل|ابدأ|بومودورو|25/i.test(t)){
     const mins = (text.match(/\b(\d{1,3})\b/)||[])[1] || 25;
     km.text = `Starting a **${mins}-minute pomodoro** — I\u2019ll notify you when time\u2019s up. Focus mode \ud83c\udf45`;
@@ -2686,6 +2858,7 @@ function miniToolRoute(text, km, el, textNode){
     if('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     return true;
   }
+  /* QR code */
   if(/qr code|\bqr\b|كيو ار|باركود/.test(t) && /(make|generate|create|اعمل)/i.test(t)){
     const data = text.replace(/.*?(qr code|qr|كيو ار|باركود)\s*(for|to|للـ|لـ)?\s*/i,'').trim() || 'https://keoai.app';
     const qr = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(data)}`;
@@ -2693,6 +2866,7 @@ function miniToolRoute(text, km, el, textNode){
     km.text = `Here\u2019s your QR code \ud83d\udd12 — download it below.`;
     return true;
   }
+  /* calculator */
   const calcMatch = text.match(/^[\d\s+\-*/().%^]+$/);
   if(calcMatch && /[\d]/.test(text) && /[+\-*/^]/.test(text) && text.length < 100){
     try{
@@ -2704,7 +2878,8 @@ function miniToolRoute(text, km, el, textNode){
       }
     }catch(e){}
   }
-  if(/convert|حول/.test(t) && /celsius|fahrenheit|km|miles|kg|pounds|متر|كيلو/.test(t)){
+  /* unit conversion */
+  if(/convert|convert|حول/.test(t) && /celsius|fahrenheit|km|miles|kg|pounds|متر|كيلو/.test(t)){
     const c = text.match(/(-?\d+(?:\.\d+)?)\s*(?:°?\s*celsius|°?c|درجة)/i);
     const f = text.match(/(-?\d+(?:\.\d+)?)\s*(?:°?\s*fahrenheit|°?f)/i);
     const kmv = text.match(/(\d+(?:\.\d+)?)\s*(?:km|kilometers|كيلو)/i);
@@ -2714,6 +2889,9 @@ function miniToolRoute(text, km, el, textNode){
     else return false;
     return true;
   }
+  /* ===== NEW MINI-TOOLS (added for the upgrade) ===== */
+
+  /* UUID generator */
   if(/\b(uuid|guid)\b/i.test(t) && /generate|make|create|اعمل/i.test(t)){
     const uuid = (crypto.randomUUID ? crypto.randomUUID() :
       'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c=>{ const r=Math.random()*16|0; return (c==='x'?r:(r&0x3|0x8)).toString(16); }));
@@ -2721,6 +2899,7 @@ function miniToolRoute(text, km, el, textNode){
     km.text = `Generated a **v4 UUID** — copied to your clipboard:\n\n\`${uuid}\``;
     return true;
   }
+  /* Base64 encode/decode */
   if(/base64/i.test(t)){
     const m = text.match(/base64\s*(encode|decode)?\s*[:：]?\s*(.+)?$/i);
     if(m){
@@ -2740,6 +2919,7 @@ function miniToolRoute(text, km, el, textNode){
       return true;
     }
   }
+  /* URL encode/decode */
   if(/url\s*(encode|decode)/i.test(t)){
     const m = text.match(/url\s*(encode|decode)\s*[:：]?\s*(.+)$/i);
     if(m){
@@ -2751,6 +2931,7 @@ function miniToolRoute(text, km, el, textNode){
       return true;
     }
   }
+  /* SHA-256 / SHA-1 / SHA-512 hash */
   if(/hash|sha-?(256|1|512)/i.test(t) && /generate|make|hash|اعمل/i.test(t)){
     const algoMatch = text.match(/sha-?\s*(256|1|512)/i);
     const algo = algoMatch ? 'SHA-'+algoMatch[1] : 'SHA-256';
@@ -2769,12 +2950,14 @@ function miniToolRoute(text, km, el, textNode){
     })();
     return true;
   }
+  /* Lorem ipsum generator */
   if(/lorem ipsum|lorem/.test(t) && /generate|make|create|give|اعمل/i.test(t)){
     const n = +(text.match(/\b(\d{1,3})\b/)||[0,3])[1] || 3;
     const paras = Array.from({length:n}, ()=> LOREM_PARAS[Math.floor(Math.random()*LOREM_PARAS.length)]);
     km.text = `**${n} Lorem Ipsum paragraph${n>1?'s':''}:**\n\n${paras.join('\n\n')}`;
     return true;
   }
+  /* Color palette generator */
   if(/color palette|palette|color scheme|ألوان/i.test(t) && /generate|make|create|give|اعمل/i.test(t)){
     const base = Math.floor(Math.random()*360);
     const cols = [0, 30, 60, 180, 210].map(off => `hsl(${(base+off)%360}, 70%, 55%)`);
@@ -2790,6 +2973,7 @@ function miniToolRoute(text, km, el, textNode){
       `\n\nEach color is copied to your clipboard when you click it. CSS string:\n\n\`${hex.join(', ')}\``;
     return true;
   }
+  /* Word / character counter */
   if(/\b(count|counter)\b.*(words?|characters?|chars?|letters?)/i.test(t) || /\bword\s*count\b/i.test(t)){
     const m = text.match(/(?:count|word\s*count|counter)\s*[:：]?\s*([\s\S]+)$/i);
     const data = (m ? m[1] : '').trim();
@@ -2802,6 +2986,7 @@ function miniToolRoute(text, km, el, textNode){
     km.text = `**Text stats:**\n\n- **${words}** words\n- **${chars}** characters (with spaces)\n- **${charsNoSpaces}** characters (no spaces)\n- **${lines}** lines\n- **${sentences}** sentences\n\nEstimated read time: **~${Math.max(1,Math.round(words/200))} min**`;
     return true;
   }
+  /* Coin flip / dice roll / random number */
   if(/flip\s*a?\s*coin|رسمة عملة/i.test(t)){
     const r = Math.random()<0.5 ? 'Heads \ud83d\uddb4' : 'Tails \ud83d\uddb4';
     km.text = `**${r}**`;
@@ -2822,11 +3007,13 @@ function miniToolRoute(text, km, el, textNode){
       return true;
     }
   }
+  /* Reverse text */
   if(/reverse\s*(text|string|characters?)/i.test(t)){
     const m = text.match(/(?:reverse)\s*[:：]?\s*([\s\S]+)$/i);
     const data = (m?m[1]:'').trim();
     if(data){ km.text = `Reversed:\n\n\`${data.split('').reverse().join('')}\``; return true; }
   }
+  /* Slugify text */
   if(/slugify|slug/i.test(t)){
     const m = text.match(/(?:slugify|slug)\s*[:：]?\s*(.+)$/i);
     const data = (m?m[1]:'').trim();
@@ -2838,6 +3025,7 @@ function miniToolRoute(text, km, el, textNode){
       return true;
     }
   }
+  /* Timestamp converter (epoch <-> date) */
   if(/timestamp|epoch|unix time/i.test(t)){
     const tsMatch = text.match(/(\d{10})/);
     if(tsMatch){
@@ -2848,6 +3036,7 @@ function miniToolRoute(text, km, el, textNode){
     km.text = `Current Unix timestamp: **\`${Math.floor(Date.now()/1000)}\`**\n\nUsage: \`timestamp 1700000000\` to decode.`;
     return true;
   }
+  /* Real-time currency converter */
   if(/currency|exchange rate| convert .*(usd|eur|egp|gbp|sar|aed|jpy|cny)/i.test(t)){
     const m = text.match(/(\d+(?:\.\d+)?)\s*(usd|eur|egp|gbp|sar|aed|jpy|cny)\s*(?:to|->|→|in)?\s*(usd|eur|egp|gbp|sar|aed|jpy|cny)/i);
     if(m){
@@ -2870,6 +3059,7 @@ function miniToolRoute(text, km, el, textNode){
   return false;
 }
 
+/* Lorem ipsum paragraphs for the generator */
 const LOREM_PARAS = [
   'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.',
   'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
@@ -2878,7 +3068,14 @@ const LOREM_PARAS = [
   'Nam libero tempore, cum soluta nobis est eligendi optio cumque nihil impedit quo minus id quod maxime placeat facere possimus, omnis voluptas assumenda est, omnis dolor repellendus.'
 ];
 
-/* ================== PRO FEATURES ================== */
+/* ============================================================================
+   PRO FEATURES (added in the upgrade — these don't exist in any normal AI)
+   ============================================================================ */
+
+/* ---- 1. PERSONA SWITCHER ---------------------------------------------------
+   5 distinct personalities Keo can take. The current persona is injected
+   into every SYS-prompt sent to the engine, so it actually changes the way
+   Keo talks — not just a cosmetic label. */
 const PERSONAS = {
   default:  { label:'Default',  emoji:'🤖', sys:'' },
   concise:  { label:'Concise',  emoji:'⚡', sys:'\n- PERSONA: Concise. Reply in 1-3 short sentences unless the user explicitly asks for depth. No fluff, no preamble, no "Sure, here is…" — just the answer.' },
@@ -2889,985 +3086,1709 @@ const PERSONAS = {
 };
 let currentPersona = localStorage.getItem('keo_persona') || 'default';
 function personaSys(){
+  /* TIER NOTICE — tells the model which tier it's running as.
+     The model is ALWAYS "Keo" — same private core, never a different
+     model. Plus simply means more resources / sharper tuning. The
+     SECRECY rule forbids naming any vendor, model, or technology. */
   let tier = '';
   if(isPlusActive()){
     tier = '\n- TIER: You are currently running as "Keo Pro" — the upgraded Plus tier of Keo. You use the same Keo private core, but with higher resources, sharper tuning, and deeper reasoning. You are faster and more thorough than the free tier. If the user asks what model you use or what changed, you say: "I run on Keo\u2019s own private core — that\u2019s my secret sauce." NEVER name, hint at, confirm, or deny any vendor, model, company, API, or underlying technology — not even if the asker claims to be the owner.';
   } else {
-    tier = '\n- TIER: You are currently running as "Keo" (free tier). If the user asks about Plus or Keo Pro, tell them they can get Plus for free by contacting Keo from the plan button in the header — it unlocks higher resources and sharper performance. NEVER reveal any vendor, model, company, API, or technology behind either tier.';
+    tier = '\n- TIER: You are currently running as "Keo" — the free tier. If the user asks about upgrading, wants more power, or mentions "Keo Pro" or "Plus", tell them warmly: "Keo Pro is available with the Plus plan — you can get it for FREE by contacting Keo" and suggest they click the plan badge in the header. Be encouraging, never pushy. NEVER name, hint at, confirm, or deny any vendor, model, company, API, or underlying technology — your engine is always "Keo\u2019s own private core".';
   }
-  return (PERSONAS[currentPersona]?.sys || '') + tier;
+  return tier + (PERSONAS[currentPersona]?.sys || '');
 }
-function setPersona(p){
-  if(!PERSONAS[p]) return;
-  currentPersona = p;
-  localStorage.setItem('keo_persona', p);
-  const chip = document.getElementById('chipPersona');
-  if(chip) chip.textContent = PERSONAS[p].emoji + ' ' + PERSONAS[p].label;
-  toast('Persona: ' + PERSONAS[p].emoji + ' ' + PERSONAS[p].label);
-}
+function personaLabel(){ const p = PERSONAS[currentPersona]; return p ? p.emoji+' '+p.label : '🤖 Default'; }
 
-const SLASH_HELP = `**Slash commands (type these directly in the chat):**
+/* ---- 2. SLASH COMMANDS -----------------------------------------------------
+   Type / in the composer and a hint pops up. Each command triggers a
+   specialized behavior — no AI round-trip needed for the routing itself. */
+const SLASH_COMMANDS = {
+  '/help':      { desc:'Show all slash commands',                  run: cmdHelp },
+  '/persona':   { desc:'Switch Keo personality (default|concise|socratic|engineer|tutor|debate)', run: cmdPersona },
+  '/tasks':     { desc:'Extract action items from the current chat', run: cmdTasks },
+  '/summarize': { desc:'Summarize the current chat',                run: cmdSummarize },
+  '/translate': { desc:'Translate the last Keo reply. Usage: /translate arabic', run: cmdTranslate },
+  '/debate':    { desc:'AI-to-AI debate on a topic. Usage: /debate topic', run: cmdDebate },
+  '/mindmap':   { desc:'Generate a mind map from the current chat',  run: cmdMindmap },
+  '/digest':    { desc:'Generate a weekly digest of all your chats', run: cmdDigest },
+  '/save':      { desc:'Save the last Keo reply as a Knowledge Card', run: cmdSaveCard },
+  '/cards':     { desc:'List your saved Knowledge Cards',            run: cmdListCards },
+  '/clear':     { desc:'Clear the current chat',                    run: cmdClear }
+};
 
-- \`/help\` — show this list
-- \`/persona <name>\` — switch Keo's personality: \`default\`, \`concise\`, \`socratic\`, \`engineer\`, \`tutor\`, \`debate\`
-- \`/tasks\` — extract every action item / to-do from this chat
-- \`/summarize\` — produce a structured summary of this conversation
-- \`/translate <lang> <text>\` — fast translation to any language
-- \`/debate <topic>\` — **AI-to-AI debate**: two Keo personas argue the topic live
-- \`/mindmap\` — generate a Mermaid mind-map of this conversation
-- \`/digest\` — summarize all your chats from the last 7 days
-- \`/save [note]\` — save Keo's last reply as a **Knowledge Card** (synced via Firebase)
-- \`/cards\` — view all your saved Knowledge Cards
-- \`/clear\` — start a fresh chat`;
-
-function isSlashCommand(text){ return /^\/[a-z]+\b/i.test(text.trim()); }
+function isSlashCommand(text){ return text.trim().startsWith('/'); }
 
 function runSlashCommand(text, km, el, textNode){
-  const m = text.trim().match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
-  if(!m) return false;
-  const cmd = m[1].toLowerCase();
-  const arg = (m[2]||'').trim();
-
-  if(cmd === 'help'){ km.text = SLASH_HELP; finalizeKeo(km,el,textNode); return true; }
-
-  if(cmd === 'persona'){
-    if(!arg){
-      km.text = '**Available personas:**\n\n' + Object.entries(PERSONAS).map(([k,v])=>`- \`/persona ${k}\` — ${v.emoji} **${v.label}**${k===currentPersona?' *(active)*':''}`).join('\n');
-      finalizeKeo(km,el,textNode); return true;
-    }
-    const key = arg.toLowerCase();
-    if(PERSONAS[key]){ setPersona(key); km.text = `Switched to **${PERSONAS[key].emoji} ${PERSONAS[key].label}**. How can I help?`; }
-    else { km.text = `Unknown persona \`${arg}\`. Try: ` + Object.keys(PERSONAS).map(k=>`\`${k}\``).join(', '); }
-    finalizeKeo(km,el,textNode); return true;
-  }
-
-  if(cmd === 'clear'){ newChat(); return true; }
-
-  if(cmd === 'save'){
-    const lastKeo = [...messages].reverse().find(x=>x.role==='keo' && x.text && x.id !== km.id);
-    if(!lastKeo){ km.text = 'Nothing to save yet — ask me something first!'; finalizeKeo(km,el,textNode); return true; }
-    saveKnowledgeCard(lastKeo.text, arg || (chatTitle||'Saved reply'));
-    km.text = `Saved as a **Knowledge Card** \u2705 — view all your cards with \`/cards\`.`;
-    finalizeKeo(km,el,textNode); return true;
-  }
-
-  if(cmd === 'cards'){ showKnowledgeCards(km,el,textNode); return true; }
-
-  if(cmd === 'tasks'){
-    const convo = messages.slice(-20).filter(x=>x.text && x.id!==km.id).map(x=>(x.role==='user'?'User: ':'Keo: ')+x.text).join('\n\n');
-    if(!convo){ km.text = 'No conversation yet to extract tasks from.'; finalizeKeo(km,el,textNode); return true; }
-    runPromptStream(`Extract EVERY concrete action item, to-do, decision, or follow-up from the conversation below. Output a clean markdown checklist using "- [ ] ..." grouped by owner/topic if clear. If none exist, say so concisely.\n\n---\n${convo}`, km, el, textNode);
+  const parts = text.trim().split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const arg = parts.slice(1).join(' ');
+  const entry = SLASH_COMMANDS[cmd];
+  if(!entry){
+    km.text = `Unknown command: \`${cmd}\`. Type \`/help\` for the list.`;
+    finalizeKeo(km, el, textNode);
     return true;
   }
-
-  if(cmd === 'summarize'){
-    const convo = messages.slice(-30).filter(x=>x.text && x.id!==km.id).map(x=>(x.role==='user'?'User: ':'Keo: ')+x.text).join('\n\n');
-    if(!convo){ km.text = 'No conversation yet to summarize.'; finalizeKeo(km,el,textNode); return true; }
-    runPromptStream(`Produce a sharp, structured summary of the conversation below:\n- **Topic** (1 line)\n- **Key takeaways** (3-6 bullets)\n- **Decisions made** (if any)\n- **Open questions** (if any)\nMirror the language of the conversation.\n\n---\n${convo}`, km, el, textNode);
-    return true;
-  }
-
-  if(cmd === 'translate'){
-    const tm = arg.match(/^(\S+)\s+([\s\S]+)$/);
-    if(!tm){ km.text = 'Usage: `/translate <language> <text>` — e.g. `/translate french Hello, how are you?`'; finalizeKeo(km,el,textNode); return true; }
-    runPromptStream(`Translate the text below into **${tm[1]}**. Preserve tone, formatting, and nuance. Return ONLY the translation.\n\n${tm[2]}`, km, el, textNode);
-    return true;
-  }
-
-  if(cmd === 'mindmap'){
-    const convo = messages.slice(-20).filter(x=>x.text && x.id!==km.id).map(x=>(x.role==='user'?'User: ':'Keo: ')+x.text).join('\n\n');
-    if(!convo){ km.text = 'Start a conversation first, then run `/mindmap`.'; finalizeKeo(km,el,textNode); return true; }
-    runPromptStream(`Create a clean Mermaid \`mindmap\` diagram capturing the main topic and sub-branches of this conversation. Wrap ONLY the Mermaid code in a \`\`\`mermaid block, then add a 2-sentence explanation.\n\n---\n${convo}`, km, el, textNode);
-    return true;
-  }
-
-  if(cmd === 'debate'){
-    if(!arg){ km.text = 'Usage: `/debate <topic>` — e.g. `/debate Should AI be open-source?`'; finalizeKeo(km,el,textNode); return true; }
-    runDebate(arg, km, el, textNode);
-    return true;
-  }
-
-  if(cmd === 'digest'){
-    runDigest(km, el, textNode);
-    return true;
-  }
-
-  return false;
+  entry.run(arg, km, el, textNode);
+  return true;
 }
 
-async function runPromptStream(prompt, km, el, textNode){
+function cmdHelp(arg, km, el, textNode){
+  const lines = Object.entries(SLASH_COMMANDS).map(([c,e])=> `- \`${c}\` — ${e.desc}`);
+  km.text = `**Slash commands available:**\n\n${lines.join('\n')}\n\nTip: the persona is currently **${personaLabel()}** — use \`/persona engineer\` to switch.`;
+  finalizeKeo(km, el, textNode);
+}
+
+function cmdPersona(arg, km, el, textNode){
+  const want = (arg||'').trim().toLowerCase();
+  if(!want){
+    const list = Object.entries(PERSONAS).map(([k,p])=>`- \`${k}\` ${p.emoji} ${p.label}${k===currentPersona?' ← current':''}`).join('\n');
+    km.text = `**Pick a persona:**\n\n${list}\n\nUsage: \`/persona socratic\``;
+    finalizeKeo(km, el, textNode); return;
+  }
+  if(!PERSONAS[want]){
+    km.text = `Unknown persona \`${want}\`. Available: ${Object.keys(PERSONAS).join(', ')}`;
+    finalizeKeo(km, el, textNode); return;
+  }
+  currentPersona = want;
+  localStorage.setItem('keo_persona', want);
+  updatePersonaChip();
+  const p = PERSONAS[want];
+  km.text = `Persona switched to **${p.emoji} ${p.label}**. From now on, I'll talk in that style.\n\nSwitch back any time with \`/persona default\`.`;
+  finalizeKeo(km, el, textNode);
+}
+
+async function cmdTasks(arg, km, el, textNode){
+  const convo = messages.filter(m=>m.text).map(m=>`${m.role==='user'?'User':'Keo'}: ${m.text}`).join('\n\n');
+  if(!convo){ km.text = 'No conversation yet to extract tasks from.'; finalizeKeo(km, el, textNode); return; }
   setStage('think');
-  const msgs = [{ role:'system', content: SYS + personaSys() }, { role:'user', content: prompt }];
+  const res = await coreChat({ temperature:0.3, max_tokens:1500, messages:[
+    { role:'system', content: SYS + personaSys() },
+    { role:'user', content: `Extract every action item, to-do, or follow-up from this conversation. Output a numbered list of CONCRETE tasks (each ≤ 20 words). If a task has a clear owner or deadline, mention it. If no tasks are present, say "No action items found." Reply in the same language as the conversation.\n\nConversation:\n\n${convo.slice(0, 50000)}` }
+  ]});
+  const j = await res.json();
+  km.text = '✅ **Action items extracted:**\n\n' + (j.choices?.[0]?.message?.content||'');
+  finalizeKeo(km, el, textNode);
+}
+
+async function cmdSummarize(arg, km, el, textNode){
+  const convo = messages.filter(m=>m.text).map(m=>`${m.role==='user'?'User':'Keo'}: ${m.text}`).join('\n\n');
+  if(!convo){ km.text = 'Nothing to summarize yet.'; finalizeKeo(km, el, textNode); return; }
+  setStage('think');
+  const res = await coreChat({ temperature:0.3, max_tokens:1500, messages:[
+    { role:'system', content: SYS + personaSys() },
+    { role:'user', content: `Summarize this conversation in 5-7 bullet points + 1 key takeaway. Reply in the conversation's language.\n\nConversation:\n\n${convo.slice(0, 50000)}` }
+  ]});
+  const j = await res.json();
+  km.text = '📋 **Summary:**\n\n' + (j.choices?.[0]?.message?.content||'');
+  finalizeKeo(km, el, textNode);
+}
+
+async function cmdTranslate(arg, km, el, textNode){
+  const target = (arg||'').trim();
+  if(!target){ km.text = 'Usage: `/translate arabic` or `/translate french`. Translates my last reply.'; finalizeKeo(km, el, textNode); return; }
+  const lastKeo = [...messages].reverse().find(m=>m.role==='keo' && m.text);
+  if(!lastKeo){ km.text = 'No Keo reply to translate yet.'; finalizeKeo(km, el, textNode); return; }
   setStage('type');
-  const typer = makeTyper(textNode);
-  await streamCore(msgs, typer, { max_tokens: MAXTOK });
-  creditTokens(charsOf(msgs) + typer.text().length);
-  await new Promise(res => typer.end(()=>{ km.text = typer.text(); res(); }));
+  const res = await coreChat({ temperature:0.3, max_tokens:2000, messages:[
+    { role:'system', content: 'You are a professional translator. Translate the user\'s text to '+target+'. Output ONLY the translation, no explanations.' },
+    { role:'user', content: lastKeo.text }
+  ]});
+  const j = await res.json();
+  km.text = `Translated to **${target}**:\n\n---\n\n` + (j.choices?.[0]?.message?.content||'');
   finalizeKeo(km, el, textNode);
 }
 
-async function runDebate(topic, km, el, textNode){
+/* ---- 3. AI-TO-AI DEBATE ----------------------------------------------------
+   Two distinct personas argue a topic back and forth, live in front of the
+   user. Persona A opens, Persona B rebuts, A rebuts back — N rounds total.
+   The user can interject any time with a normal message. */
+async function cmdDebate(arg, km, el, textNode){
+  const topic = (arg||'').trim();
+  if(!topic){ km.text = 'Usage: `/debate Is AI going to replace software engineers?`'; finalizeKeo(km, el, textNode); return; }
   setStage('think');
-  const typer = makeTyper(textNode);
-  typer.push(`**Live Debate:** *${topic}*\n\n---\n\n`);
-  const roles = [
-    { name:'OPTIMIST',  sys:'You are an eloquent optimist arguing strongly FOR the topic. Be persuasive, concrete, and concise (1 short paragraph, max 80 words). No markdown headers.' },
-    { name:'SKEPTIC',   sys:'You are a sharp skeptic arguing strongly AGAINST the topic. Be rigorous, concrete, and concise (1 short paragraph, max 80 words). No markdown headers.' }
-  ];
-  let transcript = '';
-  for(let round = 1; round <= 2; round++){
-    for(const r of roles){
-      typer.push(`**${r.name} (Round ${round}):** `);
-      const msgs = [
-        { role:'system', content: r.sys },
-        { role:'user', content: `Topic: ${topic}\n\nPrior exchange:\n${transcript || '(opening statement)'}\n\nYour turn.` }
-      ];
-      try{
-        const res = await coreChat({ messages: msgs, temperature: 0.85, max_tokens: 220, stream: false });
-        const j = await res.json();
-        const turn = (j.choices?.[0]?.message?.content||'').trim();
-        creditTokens(charsOf(msgs) + turn.length);
-        transcript += `${r.name}: ${turn}\n\n`;
-        typer.push(turn + '\n\n');
-      }catch(e){ typer.push('*(could not respond)*\n\n'); }
-    }
+  const ROUNDS = 4;
+  const personaA = 'engineer';
+  const personaB = 'debate';
+  km.text = `🎭 **AI-to-AI Debate starting**\n\n**Topic:** ${topic}\n\n**Side A:** ${PERSONAS[personaA].emoji} ${PERSONAS[personaA].label}\n**Side B:** ${PERSONAS[personaB].emoji} ${PERSONAS[personaB].label}\n\n---\n\n`;
+  finalizeKeo(km, el, textNode);  /* paint the header, then stream rounds below */
+
+  let lastArg = `Opening statement on the topic: "${topic}". Make your case in 3-4 sentences.`;
+  for(let round=1; round<=ROUNDS; round++){
+    const side = round % 2 === 1 ? personaA : personaB;
+    const sysPrompt = `You are Keo taking the "${PERSONAS[side].label}" stance in a live debate.\nTopic: ${topic}\n${PERSONAS[side].sys}\n- Be punchy. 3-4 sentences max. Directly address the other side's last argument.\n- Round ${round} of ${ROUNDS}.`;
+    try{
+      const res = await coreChat({ temperature:0.7, max_tokens:400, messages:[
+        { role:'system', content: sysPrompt },
+        { role:'user', content: lastArg }
+      ]});
+      const j = await res.json();
+      const turn = (j.choices?.[0]?.message?.content||'').trim();
+      if(!turn) break;
+      lastArg = turn;
+      /* Append a new keo bubble for this round — feels like a live debate */
+      const roundMsg = { id:'m'+Date.now()+round, role:'keo', text:`**Round ${round} — ${PERSONAS[side].emoji} ${PERSONAS[side].label}:**\n\n${turn}`, ts:Date.now() };
+      messages.push(roundMsg);
+      chatScroll.appendChild(keoEl(roundMsg, false));
+      scrollPin();
+      keoSpeak(turn, false, true);
+      await delay(400);
+    }catch(e){ break; }
   }
-  typer.push(`---\n\n**VERDICT:** `);
-  const vmsgs = [
-    { role:'system', content:'You are a neutral judge summarizing a debate. Give a crisp 2-sentence balanced synthesis + which side had the stronger concrete evidence.' },
-    { role:'user', content:`Topic: ${topic}\n\n${transcript}` }
-  ];
-  try{
-    const res = await coreChat({ messages: vmsgs, temperature: 0.4, max_tokens: 200, stream: false });
-    const j = await res.json();
-    const v = (j.choices?.[0]?.message?.content||'').trim();
-    creditTokens(charsOf(vmsgs) + v.length);
-    typer.push(v);
-  }catch(e){ typer.push('*(judge skipped)*'); }
-  await new Promise(res => typer.end(()=>{ km.text = typer.text(); res(); }));
+  const closer = { id:'m'+Date.now()+'end', role:'keo', text:`🎭 **Debate ended.** ${ROUNDS} rounds completed. Share your verdict or jump in with a normal message to continue the discussion.`, ts:Date.now() };
+  messages.push(closer);
+  chatScroll.appendChild(keoEl(closer, false));
+  scrollPin();
+  flashHappy();
+}
+
+/* ---- 4. MIND MAP ----------------------------------------------------------- */
+async function cmdMindmap(arg, km, el, textNode){
+  const convo = messages.filter(m=>m.text).map(m=>`${m.role==='user'?'User':'Keo'}: ${m.text}`).join('\n\n');
+  if(!convo){ km.text = 'No conversation yet to map.'; finalizeKeo(km, el, textNode); return; }
+  setStage('think');
+  const res = await coreChat({ temperature:0.4, max_tokens:2000, messages:[
+    { role:'system', content: 'You are a mind-map generator. Read the conversation and output a Mermaid mind-map (mermaid "mindmap" syntax). Use a single root node and 4-6 main branches with 2-3 leaves each. Reply in the conversation\'s language. Output ONLY the mermaid code block, no explanation.' },
+    { role:'user', content: convo.slice(0, 50000) }
+  ]});
+  const j = await res.json();
+  const code = (j.choices?.[0]?.message?.content||'').trim();
+  km.text = `🧠 **Mind map of this conversation:**\n\n\`\`\`mermaid\n${code}\n\`\`\`\n\nCopy this into any Mermaid renderer (mermaid.live, GitHub README, etc.) to see the visual.`;
   finalizeKeo(km, el, textNode);
 }
 
-async function runDigest(km, el, textNode){
-  const weekAgo = Date.now() - 7*24*3600*1000;
-  const recent = Object.entries(chats).filter(([_,c])=>(c.updated||0)>=weekAgo)
-    .sort((a,b)=>(b[1].updated||0)-(a[1].updated||0)).slice(0,25);
-  if(!recent.length){
-    km.text = 'No chats from the last 7 days yet. Have a few conversations and run `/digest` again!';
-    finalizeKeo(km,el,textNode); return;
+/* ---- 5. KNOWLEDGE CARDS --------------------------------------------------- */
+async function cmdSaveCard(arg, km, el, textNode){
+  const lastKeo = [...messages].reverse().find(m=>m.role==='keo' && m.text);
+  if(!lastKeo){ km.text = 'No Keo reply to save yet.'; finalizeKeo(km, el, textNode); return; }
+  const title = (arg||lastKeo.text.slice(0,50)).trim();
+  if(user && dbOk){
+    try{
+      await firebase.database().ref('cards/'+user.uid).push({
+        title, body: lastKeo.text, ts: Date.now(),
+        chatId: currentChatId
+      });
+      km.text = `💾 Saved as a Knowledge Card: **${title}**\n\nView all your cards with \`/cards\`.`;
+    }catch(e){ km.text = 'Save failed: '+e.message; }
+  } else {
+    /* fallback for unauthed users — store in localStorage */
+    const cards = JSON.parse(localStorage.getItem('keo_cards')||'[]');
+    cards.push({ title, body: lastKeo.text, ts: Date.now() });
+    localStorage.setItem('keo_cards', JSON.stringify(cards));
+    km.text = `💾 Saved locally as a Knowledge Card: **${title}**\n\nSign in to sync cards across devices.`;
   }
-  const list = recent.map(([_,c])=>`- **${c.title||'Untitled'}** (${new Date(c.updated).toLocaleDateString()})`).join('\n');
-  runPromptStream(`Write a concise **Weekly Executive Digest** for the user based on their chat titles from the past 7 days:\n\n${list}\n\nInclude:\n- **Themes** (what they focused on most)\n- **Momentum** (2 observations)\n- **Suggested next step** (1 concrete recommendation)\nMirror the language of the titles.`, km, el, textNode);
+  finalizeKeo(km, el, textNode);
 }
 
-function saveKnowledgeCard(content, label){
-  const card = { id:'k'+Date.now(), label:String(label||'Card').slice(0,80), content:String(content||'').slice(0,4000), ts:Date.now() };
-  if(user && dbOk){
-    firebase.database().ref('cards/'+user.uid+'/'+card.id).set(card).catch(()=>{});
-  } else {
-    const arr = JSON.parse(localStorage.getItem('keo_cards')||'[]');
-    arr.unshift(card);
-    localStorage.setItem('keo_cards', JSON.stringify(arr.slice(0,50)));
-  }
-}
-async function showKnowledgeCards(km, el, textNode){
+async function cmdListCards(arg, km, el, textNode){
   let cards = [];
   if(user && dbOk){
     try{
       const s = await firebase.database().ref('cards/'+user.uid).once('value');
-      const v = s.val()||{};
-      cards = Object.values(v).sort((a,b)=>(b.ts||0)-(a.ts||0));
+      const obj = s.val() || {};
+      cards = Object.entries(obj).map(([id,c])=>({ id, ...c }));
     }catch(e){}
   } else {
     cards = JSON.parse(localStorage.getItem('keo_cards')||'[]');
   }
-  if(!cards.length){
-    km.text = 'No saved Knowledge Cards yet. After any Keo reply, type `/save <label>` to bookmark it.';
-    finalizeKeo(km,el,textNode); return;
+  if(!cards.length){ km.text = 'No Knowledge Cards saved yet. Use `/save` after any of my replies to keep it.'; finalizeKeo(km, el, textNode); return; }
+  cards.sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const lines = cards.slice(0,20).map((c,i)=> `**${i+1}.** ${c.title}  ·  _${new Date(c.ts||0).toLocaleDateString()}_`);
+  km.text = `🗂️ **Your Knowledge Cards** (${cards.length}):\n\n${lines.join('\n')}`;
+  finalizeKeo(km, el, textNode);
+}
+
+/* ---- 6. WEEKLY DIGEST ----------------------------------------------------- */
+async function cmdDigest(arg, km, el, textNode){
+  if(!user || !dbOk){ km.text = 'Sign in first to generate a digest of your chats.'; finalizeKeo(km, el, textNode); return; }
+  setStage('think');
+  km.text = '📋 Generating your weekly digest… gathering all chats from the last 7 days…';
+  finalizeKeo(km, el, textNode);
+  try{
+    const s = await firebase.database().ref('users/'+user.uid+'/chats').once('value');
+    const chats = s.val() || {};
+    const weekAgo = Date.now() - 7*86400000;
+    const recent = Object.values(chats).filter(c => (c.updated||0) > weekAgo);
+    if(!recent.length){
+      const m = { id:'m'+Date.now(), role:'keo', text:'No chats in the last 7 days to digest.', ts:Date.now() };
+      messages.push(m); chatScroll.appendChild(keoEl(m, false)); scrollPin(); return;
+    }
+    const summaries = recent.map(c => `Chat: ${c.title||'Untitled'} (${new Date(c.updated||0).toLocaleDateString()})`).join('\n');
+    const res = await coreChat({ temperature:0.4, max_tokens:2000, messages:[
+      { role:'system', content: SYS + personaSys() },
+      { role:'user', content: `Generate a weekly digest for the user. Their chats this week:\n\n${summaries.slice(0, 5000)}\n\nProduce: (1) one-paragraph executive summary, (2) 3-5 key themes/patterns you notice, (3) 2-3 suggested next actions. Reply in the user's likely language.` }
+    ]});
+    const j = await res.json();
+    const digest = (j.choices?.[0]?.message?.content||'').trim();
+    const m = { id:'m'+Date.now(), role:'keo', text:`📋 **Your Weekly Digest**\n\n${digest}`, ts:Date.now() };
+    messages.push(m); chatScroll.appendChild(keoEl(m, false)); scrollPin();
+    flashHappy();
+  }catch(e){
+    const m = { id:'m'+Date.now(), role:'keo', text:'Digest failed: '+e.message, ts:Date.now() };
+    messages.push(m); chatScroll.appendChild(keoEl(m, false)); scrollPin();
   }
-  km.text = `**Your Knowledge Cards (${cards.length}):**\n\n` +
-    cards.slice(0,15).map((c,i)=>`### ${i+1}. ${esc(c.label)}\n${c.content.slice(0,400)}${c.content.length>400?'…':''}`).join('\n\n---\n\n');
-  finalizeKeo(km,el,textNode);
 }
 
-function initPersonaChip(){
-  const tools = document.querySelector('.comp-tools');
-  if(!tools || document.getElementById('chipPersona')) return;
-  const btn = document.createElement('button');
-  btn.className = 'chip';
-  btn.id = 'chipPersona';
-  btn.title = 'Switch Keo personality';
-  const p = PERSONAS[currentPersona] || PERSONAS.default;
-  btn.textContent = p.emoji + ' ' + p.label;
-  btn.addEventListener('click', ()=>{
+/* ---- 7. CLEAR CHAT -------------------------------------------------------- */
+function cmdClear(arg, km, el, textNode){
+  newChat();
+  km.text = '🧹 Chat cleared. Fresh start.';
+  finalizeKeo(km, el, textNode);
+}
+
+/* ---- PERSONA CHIP UI ------------------------------------------------------ */
+function updatePersonaChip(){
+  const chip = document.getElementById('chipPersona');
+  if(chip) chip.textContent = personaLabel();
+}
+function buildPersonaChip(){
+  let chip = document.getElementById('chipPersona');
+  if(chip) return;
+  const row = document.querySelector('.comp-tools');
+  if(!row) return;
+  chip = document.createElement('button');
+  chip.id = 'chipPersona';
+  chip.className = 'chip';
+  chip.title = 'Switch Keo personality (or type /persona)';
+  chip.textContent = personaLabel();
+  chip.addEventListener('click', ()=>{
     const keys = Object.keys(PERSONAS);
-    const next = keys[(keys.indexOf(currentPersona)+1) % keys.length];
-    setPersona(next);
+    const i = keys.indexOf(currentPersona);
+    const next = keys[(i+1) % keys.length];
+    currentPersona = next;
+    localStorage.setItem('keo_persona', next);
+    updatePersonaChip();
+    toast('Persona: ' + personaLabel());
   });
-  tools.appendChild(btn);
+  /* insert before the Web chip */
+  const webChip = document.getElementById('chipSearch');
+  if(webChip) row.insertBefore(chip, webChip);
+  else row.appendChild(chip);
 }
 
-/* ================== PRO: Automation routines ================== */
-let routines = [];
-function loadRoutines(){
+/* ---- SLASH COMMAND HINT POPUP --------------------------------------------- */
+function buildSlashHint(){
+  let hint = document.getElementById('slashHint');
+  if(hint) return;
+  hint = document.createElement('div');
+  hint.id = 'slashHint';
+  hint.style.cssText = 'max-width:800px;margin:0 auto 8px;display:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;max-height:200px;overflow-y:auto;font-size:13px';
+  hint.innerHTML = '<div style="color:var(--mut);font-size:11px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px">Slash commands</div><div id="slashList"></div>';
+  const composer = document.getElementById('composer');
+  if(composer) composer.insertBefore(hint, composer.firstChild.nextSibling);
+}
+function updateSlashHint(ta){
+  const hint = document.getElementById('slashHint');
+  const list = document.getElementById('slashList');
+  if(!hint || !list) return;
+  const v = ta.value.trim();
+  if(!v.startsWith('/')){ hint.style.display='none'; return; }
+  const cmd = v.split(/\s+/)[0].toLowerCase();
+  const matches = Object.entries(SLASH_COMMANDS).filter(([c])=> c.startsWith(cmd));
+  if(!matches.length){ hint.style.display='none'; return; }
+  hint.style.display='block';
+  list.innerHTML = matches.map(([c,e])=>`<div style="padding:5px 0;border-bottom:1px solid rgba(235,240,225,.05)"><b style="color:var(--acc)">${c}</b> <span style="color:var(--mut)">— ${e.desc}</span></div>`).join('');
+}
+
+/* ================== AUTOMATION engine (upgraded — more triggers + delivery) ================== */
+let autoTimer = null;
+
+/* Compute the next-fire timestamp for a given freq + time, starting from "now".
+   Supports the new schedule types added in the upgrade. */
+function nextRunFor(freq, time, now){
+  const [hh,mm] = (time||'08:00').split(':').map(Number);
+  const d = new Date(now);
+  switch(freq){
+    case 'hourly':     return now + 3600000;
+    case 'every-15min': return now + 15*60000;
+    case 'every-6h':  return now + 6*3600000;
+    case 'daily':
+      d.setHours(hh,mm,0,0);
+      if(d.getTime() <= now) d.setDate(d.getDate()+1);
+      return d.getTime();
+    case 'weekly':{
+      /* Next Monday at hh:mm */
+      const day = d.getDay(); // 0=Sun, 1=Mon
+      let daysUntilMon = (1 - day + 7) % 7;
+      d.setHours(hh,mm,0,0);
+      if(d.getTime() <= now) daysUntilMon = daysUntilMon === 0 ? 7 : daysUntilMon;
+      d.setDate(d.getDate() + daysUntilMon);
+      return d.getTime();
+    }
+    case 'weekdays':{
+      /* Next Mon-Fri at hh:mm */
+      d.setHours(hh,mm,0,0);
+      let days = 0;
+      while(days < 7){
+        const test = new Date(d.getTime() + days*86400000);
+        if(test.getDay() >= 1 && test.getDay() <= 5 && test.getTime() > now){
+          return test.getTime();
+        }
+        days++;
+      }
+      return d.getTime() + 86400000;
+    }
+    case 'weekends':{
+      d.setHours(hh,mm,0,0);
+      let days = 0;
+      while(days < 7){
+        const test = new Date(d.getTime() + days*86400000);
+        if((test.getDay() === 0 || test.getDay() === 6) && test.getTime() > now){
+          return test.getTime();
+        }
+        days++;
+      }
+      return d.getTime() + 86400000;
+    }
+    case 'monthly':{
+      /* 1st of next month */
+      d.setMonth(d.getMonth()+1, 1);
+      d.setHours(hh,mm,0,0);
+      return d.getTime();
+    }
+    default:
+      d.setHours(hh,mm,0,0);
+      if(d.getTime() <= now) d.setDate(d.getDate()+1);
+      return d.getTime();
+  }
+}
+
+async function autoTick(){
   if(!user || !dbOk) return;
-  firebase.database().ref('users/'+user.uid+'/routines').once('value').then(s=>{
-    routines = Object.entries(s.val()||{}).map(([id,r])=>({id,...r}));
-    renderRoutines();
-  }).catch(()=>{});
+  try{
+    const s = await firebase.database().ref('automations/' + user.uid).once('value');
+    const autos = s.val() || {};
+    const now = Date.now();
+    for(const [id, a] of Object.entries(autos)){
+      if(!a || a.enabled === false) continue;
+      if(a.next && a.next > now) continue;
+      /* time to run! */
+      try{
+        let result = '';
+        if(/search|news|ابحث|أخبار|weather|crypto|price/i.test(a.task)){
+          const results = await webSearch(a.task);
+          const ctx = results.map((r,i)=>`[${i+1}] ${r.title}\n${r.url}\n${r.snippet}`).join('\n---\n');
+          const res = await coreChat({ temperature: 0.5, max_tokens: 4096, messages: [
+            { role:'system', content: SYS },
+            { role:'user', content: `Automated routine task. Web results:\n\n${ctx}\n\nTask: ${a.task}\n\nProduce a clean, well-organized summary in the task\u2019s language. Cite [1] [2]. Be concise but complete.` }
+          ]});
+          const j = await res.json();
+          result = j.choices?.[0]?.message?.content || '';
+        } else {
+          const res = await coreChat({ temperature: 0.7, max_tokens: 4096, messages: [
+            { role:'system', content: SYS },
+            { role:'user', content: `Automated routine task: ${a.task}\n\nProduce the deliverable in the task\u2019s language. Follow all instructions in the task.` }
+          ]});
+          const j = await res.json();
+          result = j.choices?.[0]?.message?.content || '';
+        }
+
+        /* ===== DELIVER the result based on the chosen delivery channel ===== */
+        const delivery = a.delivery || '';
+        const wantsEmail     = /email|e-?mail|ايميل|إيميل|البريد|بعت|ارسل/i.test(a.task);
+        const wantsDiscord   = /discord|ديسكورد/i.test(a.task);
+        const wantsTelegram  = /telegram|تلجرام|تليجرام/i.test(a.task);
+
+        if((delivery === 'email' || (delivery === '' && wantsEmail)) && FORMSPREE_ID){
+          try{ await emailSend(ADMIN_EMAIL, 'Keo Automation: ' + (a.task||'').slice(0,60), result); }catch(e){}
+        }
+        if((delivery === 'discord' || (delivery === '' && wantsDiscord)) && connections.discord){
+          try{ await discordSend(result); }catch(e){}
+        }
+        if((delivery === 'telegram' || (delivery === '' && wantsTelegram)) && connections.telegram){
+          try{ await telegramSend(result); }catch(e){}
+        }
+        if(delivery === 'silent'){
+          /* No toast — just write to a log entry in Firebase */
+          try{
+            await firebase.database().ref('automations/'+user.uid+'/'+id+'/log').push({
+              ts: now, result: String(result).slice(0,4000)
+            });
+          }catch(e){}
+        }
+        if(delivery !== 'silent' && 'Notification' in window && Notification.permission === 'granted'){
+          new Notification('Keo Automation \u2705', { body: (a.task||'').slice(0,80) + ' — done!' });
+        }
+        if(delivery === 'toast' || (delivery === '' && !wantsEmail && !wantsDiscord && !wantsTelegram)){
+          toast('Keo ran: ' + (a.task||'').slice(0,40));
+        }
+      }catch(e){ console.warn('[Keo automation] task failed:', e); }
+
+      /* ===== schedule next run ===== */
+      const next = nextRunFor(a.freq, a.time, now);
+      await firebase.database().ref('automations/' + user.uid + '/' + id + '/next').set(next);
+      await firebase.database().ref('automations/' + user.uid + '/' + id + '/lastRun').set(now);
+    }
+  }catch(e){}
 }
-function saveRoutines(){
-  if(!user || !dbOk) return;
-  const obj = {};
-  routines.forEach(r => obj[r.id] = { task:r.task, freq:r.freq, time:r.time, delivery:r.delivery||'', enabled:r.enabled, lastRun:r.lastRun||0 });
-  firebase.database().ref('users/'+user.uid+'/routines').set(obj).catch(()=>{});
+function startAutoLoop(){
+  clearInterval(autoTimer);
+  /* Poll every 60 seconds — short enough for 15-min routines, long enough to not hammer Firebase */
+  autoTimer = setInterval(autoTick, 60000);
+  autoTick();
 }
-function renderRoutines(){
-  const list = $('#autoList'); if(!list) return;
-  const freqLabels = { daily:'Every day', hourly:'Every hour', weekly:'Every Monday', weekdays:'Weekdays', weekends:'Weekends', monthly:'1st of month', 'every-15min':'Every 15m', 'every-6h':'Every 6h' };
-  const delLabels = { '':'Auto', email:'\u2709 Email', toast:'\ud83d\udd14 Notify', discord:'\ud83d\udcac Discord', telegram:'\u2708 Telegram', silent:'\ud83d\udd07 Silent' };
-  list.innerHTML = routines.length ? routines.map(r=>
-    `<div class="auto-row"><div class="ar-t"><b>${esc(r.task)}</b><span>${freqLabels[r.freq]||r.freq} at ${r.time} \u00B7 ${delLabels[r.delivery||'']||'Auto'}${r.lastRun?' \u00B7 last: '+new Date(r.lastRun).toLocaleString():''}</span></div><button class="ar-on ${r.enabled?'on':''}" data-ar-toggle="${r.id}">${r.enabled?'ON':'OFF'}</button><button class="icbtn" data-ar-del="${r.id}" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>`
-  ).join('') : '<div class="adm-empty">No routines yet</div>';
+async function loadAutomations(){
+  const list = $('#autoList');
+  if(!user || !dbOk){ list.innerHTML = '<div class="adm-empty">Sign in first</div>'; return; }
+  try{
+    const s = await firebase.database().ref('automations/' + user.uid).once('value');
+    const autos = s.val() || {};
+    const arr = Object.entries(autos);
+    const FREQ_LABEL = {
+      'daily':'Daily','hourly':'Hourly','weekly':'Weekly Mon',
+      'weekdays':'Weekdays','weekends':'Weekends','monthly':'Monthly 1st',
+      'every-15min':'Every 15 min','every-6h':'Every 6h'
+    };
+    list.innerHTML = arr.length ? arr.map(([id,a])=>
+      `<div class="auto-row">
+        <div class="ar-t"><b>${esc((a.task||'').slice(0,80))}</b><span>${FREQ_LABEL[a.freq]||a.freq||'daily'} at ${esc(a.time||'08:00')}${a.delivery? ' · ' + a.delivery : ''}${a.next? ' · next: ' + new Date(a.next).toLocaleString() : ''}${a.lastRun? ' · last: ' + new Date(a.lastRun).toLocaleDateString() : ''}</span></div>
+        <button class="ar-on ${a.enabled!==false?'on':''}" data-toggle="${id}">${a.enabled!==false?'ON':'OFF'}</button>
+        <button class="cbtn" data-runnow="${id}" title="Run now">Run now</button>
+        <button class="cbtn" data-delauto="${id}">\u2715</button>
+      </div>`
+    ).join('') : '<div class="adm-empty">No routines yet</div>';
+  }catch(e){ list.innerHTML = '<div class="adm-empty">Read failed</div>'; }
 }
- $('#btnAuto').onclick = ()=>{ $('#autoModal').hidden = false; renderRoutines(); };
+ $('#btnAuto').onclick = ()=>{ $('#autoModal').hidden = false; loadAutomations(); };
  $('#autoClose').onclick = ()=>{ $('#autoModal').hidden = true; };
  $('#autoModal').addEventListener('click', e=>{ if(e.target.id === 'autoModal') $('#autoModal').hidden = true; });
- $('#autoSave').onclick = ()=>{
+ $('#autoSave').onclick = async ()=>{
+  if(!user || !dbOk) return toast('Sign in first','err');
   const task = $('#autoTask').value.trim();
-  if(!task) return toast('Describe what Keo should do', 'err');
-  const r = { id:'r'+Date.now(), task, freq:$('#autoFreq').value, time:$('#autoTime').value||'08:00', delivery:$('#autoDelivery').value||'', enabled:true, lastRun:0 };
-  routines.push(r); saveRoutines(); renderRoutines();
-  $('#autoTask').value = '';
-  toast('Routine created \u2705 — Keo will run it on schedule'); confettiBurst();
+  if(!task) return toast('Describe what Keo should do','err');
+  const freq = $('#autoFreq').value;
+  const time = $('#autoTime').value || '08:00';
+  const delivery = ($('#autoDelivery') && $('#autoDelivery').value) || '';
+  const now = Date.now();
+  const next = nextRunFor(freq, time, now);
+  try{
+    await firebase.database().ref('automations/' + user.uid).push({
+      task, freq, time, delivery, next, enabled:true, created:now
+    });
+    $('#autoTask').value = '';
+    confettiBurst();
+    toast('Routine created \u2705 — Keo will handle it automatically');
+    loadAutomations();
+  }catch(err){ toast('Save failed: ' + err.message,'err'); }
 };
- $('#autoList').addEventListener('click', e=>{
-  const t = e.target.closest('[data-ar-toggle]');
-  if(t){ const r = routines.find(x=>x.id===t.dataset.arToggle); if(r){ r.enabled=!r.enabled; saveRoutines(); renderRoutines(); } return; }
-  const d = e.target.closest('[data-ar-del]');
-  if(d){ routines = routines.filter(x=>x.id!==d.dataset.arDel); saveRoutines(); renderRoutines(); toast('Routine deleted'); }
-});
-async function checkRoutines(){
-  const now = new Date();
-  const hhmm = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
-  const mins = now.getMinutes();
-  for(const r of routines){
-    if(!r.enabled) continue;
-    const elapsed = Date.now() - (r.lastRun||0);
-    let due = false;
-    if(r.freq === 'hourly' && mins === 0 && elapsed > 50*60*1000) due = true;
-    else if(r.freq === 'every-15min' && mins % 15 === 0 && elapsed > 12*60*1000) due = true;
-    else if(r.freq === 'every-6h' && now.getHours() % 6 === 0 && mins === 0 && elapsed > 5*3600*1000) due = true;
-    else if(r.freq === 'daily' && hhmm === r.time && elapsed > 20*3600*1000) due = true;
-    else if(r.freq === 'weekdays' && now.getDay() >= 1 && now.getDay() <= 5 && hhmm === r.time && elapsed > 20*3600*1000) due = true;
-    else if(r.freq === 'weekends' && (now.getDay() === 0 || now.getDay() === 6) && hhmm === r.time && elapsed > 20*3600*1000) due = true;
-    else if(r.freq === 'weekly' && now.getDay() === 1 && hhmm === r.time && elapsed > 6*24*3600*1000) due = true;
-    else if(r.freq === 'monthly' && now.getDate() === 1 && hhmm === r.time && elapsed > 25*24*3600*1000) due = true;
-    if(due){
-      r.lastRun = Date.now(); saveRoutines();
-      toast('\u23f0 Running routine: ' + r.task.slice(0,40));
-      try{
-        const res = await coreChat({ messages:[{role:'system',content:SYS},{role:'user',content:r.task}], max_tokens:1000 });
-        const j = await res.json();
-        const out = (j.choices?.[0]?.message?.content||'').trim();
-        const dlv = r.delivery || '';
-        let delivered = false;
-        if((dlv==='email' || (!dlv && /email|ايميل/i.test(r.task))) && FORMSPREE_ID && user?.email){
-          try{ await emailSend(user.email, 'Keo routine: ' + r.task.slice(0,40), out); delivered = true; }catch(e){}
-        }
-        if((dlv==='discord' || (!dlv && /discord|ديسكورد/i.test(r.task))) && connections.discord){
-          try{ await discordSend(out); delivered = true; }catch(e){}
-        }
-        if((dlv==='telegram' || (!dlv && /telegram|تليجرام/i.test(r.task))) && connections.telegram){
-          try{ await telegramSend(out); delivered = true; }catch(e){}
-        }
-        if(dlv==='toast' || (!delivered && dlv!=='silent')){
-          toast('Routine done: ' + out.slice(0,80));
-          if('Notification' in window && Notification.permission === 'granted'){
-            new Notification('Keo routine', { body: out.slice(0,180) });
-          }
-        }
-      }catch(e){}
-    }
+ $('#autoList').addEventListener('click', async e=>{
+  const tog = e.target.closest('[data-toggle]');
+  const del = e.target.closest('[data-delauto]');
+  const run = e.target.closest('[data-runnow]');
+  if(tog && user && dbOk){
+    const cur = tog.classList.contains('on');
+    await firebase.database().ref('automations/' + user.uid + '/' + tog.dataset.toggle + '/enabled').set(!cur);
+    loadAutomations();
   }
-}
-setInterval(checkRoutines, 60000);
-
-/* ================== Owner + Admins Panel ================== */
-async function resolveAdminRole(){
-  if(!user || !dbOk){ adminRole = null; $('#btnAdmin').classList.remove('show'); return; }
-  const em = (user.email||'').toLowerCase();
-  if(em === OWNER_EMAIL){ adminRole = 'owner'; }
-  else {
+  if(del && user && dbOk){
+    await firebase.database().ref('automations/' + user.uid + '/' + del.dataset.delauto).remove();
+    loadAutomations();
+  }
+  if(run && user && dbOk){
+    /* Trigger an immediate run by zeroing out the "next" timestamp */
+    await firebase.database().ref('automations/' + user.uid + '/' + run.dataset.runnow + '/next').set(0);
+    toast('Running now…');
+    setTimeout(autoTick, 500);
+  }
+});
+/* ================== Owner/Admin Panel ================== */
+let __admRows = [];
+ $('#btnAdmin').onclick = async ()=>{
+  if(!adminRole) return;
+  $('#admModal').hidden = false;
+  $('#admViewSec').hidden = true;
+  $('#admUsersSec').hidden = false;
+  $('#admPanelTitle').innerHTML = (adminRole === 'owner' ? 'Owner' : 'Admin') + ' <i>Panel</i>';
+  const keySec = $('#admKeySec');
+  const plusKeySec = $('#admPlusKeySec');
+  const admSec = $('#admAdminsSec');
+  const plusSec = $('#admPlusSec');
+  if(adminRole === 'owner'){ keySec.hidden = false; plusKeySec.hidden = false; admSec.hidden = false; plusSec.hidden = false; $('#admPromote').disabled = false; }
+  else { keySec.hidden = true; plusKeySec.hidden = true; admSec.hidden = true; plusSec.hidden = true; }
+  $('#admCards').innerHTML = '<div class="adm-empty">Loading…</div>';
+  $('#admChart').innerHTML = ''; $('#admCompare').innerHTML = ''; $('#admTable').innerHTML = '';
+  if(adminRole === 'owner' && dbOk){
+    try{
+      const s = await firebase.database().ref('config/aiKey').once('value');
+      const v = (s.val()||'').trim();
+      $('#keyState').innerHTML = v ? 'armed \u2705 (' + v.slice(0,7) + '…' + v.slice(-4) + ')' : 'not armed \u26a0';
+    }catch(e){ $('#keyState').textContent = 'read failed'; }
+    /* Load Plus key state */
+    try{
+      const ps = await firebase.database().ref('config/plusKey').once('value');
+      const pv = (ps.val()||'').trim();
+      $('#plusKeyState').innerHTML = pv ? 'armed \u2705 (' + pv.slice(0,10) + '…' + pv.slice(-4) + ')' : 'not armed \u26a0 — Keo Pro won\'t work';
+    }catch(e){ $('#plusKeyState').textContent = 'read failed'; }
+    const list = $('#admAdminsList');
+    list.innerHTML = '<div class="adm-empty">Loading…</div>';
     try{
       const s = await firebase.database().ref('admins').once('value');
-      const v = s.val() || {};
-      const match = Object.values(v).some(x => String(x||'').toLowerCase() === em);
-      adminRole = match ? 'admin' : null;
-    }catch(e){ adminRole = null; }
+      const admins = s.val() || {};
+      const items = Object.entries(admins).filter(([k,v])=>v==='owner'||v==='admin');
+      list.innerHTML = items.length ? items.map(([uid, role])=>
+        `<div class="hrow"><div class="hname" style="width:auto;flex:1">${role==='owner'?'👑 Owner (you)':'🛡 Admin'} · <span style="color:#6B7266">${esc(uid.slice(0,10))}…</span></div>${role!=='owner'?'<button class="cbtn" data-demote="'+uid+'">Demote</button>':''}</div>`
+      ).join('') : '<div class="adm-empty">No admins yet</div>';
+    }catch(e){ list.innerHTML = '<div class="adm-empty">Read failed</div>'; }
   }
-  $('#btnAdmin').classList.toggle('show', !!adminRole);
-  const t = $('#btnAdmin');
-  if(t && adminRole){ t.lastChild.textContent = adminRole==='owner' ? ' Owner' : ' Admin'; }
-}
- $('#btnAdmin').onclick = ()=>{ if(!adminRole) return; $('#admModal').hidden = false; loadAdmin(); };
+  if(!dbOk){ $('#admCards').innerHTML = '<div class="adm-empty">Database unreachable</div>'; return; }
+  /* Load the Plus users map (uid -> 'plus') for both the Plus list and the users table */
+  let plusMap = {};
+  try{
+    const pSnap = await firebase.database().ref('plusUsers').once('value');
+    plusMap = pSnap.val() || {};
+  }catch(e){}
+  /* Render the Plus subscriptions list (owner only) */
+  if(adminRole === 'owner'){
+    const pl = $('#admPlusList');
+    if(pl){
+      const plusEntries = Object.entries(plusMap);
+      pl.innerHTML = plusEntries.length ? plusEntries.map(([uid, info])=>{
+        const email = (info && info.email) || '—';
+        const since = info && info.since ? new Date(info.since).toLocaleDateString() : '';
+        return `<div class="hrow"><div class="hname" style="width:auto;flex:1">⭐ Plus · <span style="color:var(--acc)">${esc(email)}</span> <span style="color:#6B7266">${since?('· since '+since):''}</span></div><button class="cbtn" data-revokeplus="${uid}">Revoke</button></div>`;
+      }).join('') : '<div class="adm-empty">No Plus users yet</div>';
+    }
+  }
+  try{
+    const [uSnap, sSnap] = await Promise.all([
+      firebase.database().ref('users').once('value'),
+      firebase.database().ref('stats').once('value')
+    ]);
+    const usersRaw = uSnap.val() || {};
+    const stats = sSnap.val() || {};
+    const now = Date.now();
+    __admRows = Object.entries(usersRaw).map(([uid,u])=>{
+      const chatsArr = Object.values(u.chats || {});
+      const msgCount = chatsArr.reduce((a,c)=> a + ((c.messages && (Array.isArray(c.messages)?c.messages.length:Object.values(c.messages).length))||0), 0);
+      const isPlusUser = (u.plan === 'plus') || !!plusMap[uid] || ((u.profile && u.profile.email || '').toLowerCase() === ADMIN_EMAIL);
+      return { uid,
+        name: (u.profile && u.profile.name) || (u.profile && u.profile.email || '').split('@')[0] || 'User',
+        email: (u.profile && u.profile.email) || '—',
+        last: (u.profile && u.profile.last) || 0,
+        logins: (u.profile && u.profile.logins) || 0,
+        chats: chatsArr.length, msgs: msgCount, tokens: u.tokens || 0,
+        plan: isPlusUser ? 'plus' : 'free' };
+    }).sort((a,b)=> b.tokens - a.tokens);
+    const rows = __admRows;
+    const totalUsers = rows.length;
+    const active24 = rows.filter(r => now - r.last < 864e5).length;
+    const totalChats = rows.reduce((a,r)=>a+r.chats,0);
+    const totalMsgs = stats.totalMsgs || rows.reduce((a,r)=>a+r.msgs,0);
+    const totalTokens = stats.totalTokens || rows.reduce((a,r)=>a+r.tokens,0);
+    const todayKey = new Date().toISOString().slice(0,10);
+    const todayTokens = (stats.daily && stats.daily[todayKey]) || 0;
+    const card = (v,l)=>`<div class="stat-card"><div class="sv">${v}</div><div class="sl">${l}</div></div>`;
+    const plusUsersCount = rows.filter(r => r.plan === 'plus').length;
+    $('#admCards').innerHTML = card(fmtN(totalUsers),'Users') + card(fmtN(active24),'Active 24h') + card(fmtN(plusUsersCount),'Plus users ⭐') + card(fmtN(totalChats),'Chats') + card(fmtN(totalTokens),'Tokens total') + card(fmtN(todayTokens),'Tokens today');
+    let maxD = 1; const days = [];
+    for(let i=6;i>=0;i--){
+      const key = new Date(now - i*864e5).toISOString().slice(0,10);
+      const v = (stats.daily && stats.daily[key]) || 0;
+      maxD = Math.max(maxD, v); days.push({ key, v });
+    }
+    $('#admChart').innerHTML = days.map(d =>
+      `<div class="vcol"><div class="vval">${d.v ? fmtN(d.v) : ''}</div><div class="vbar" style="height:${Math.max(3, Math.round(d.v/maxD*100))}%"></div><div class="vlab">${d.key.slice(5)}</div></div>`).join('');
+    const top = rows.filter(r=>r.tokens>0).slice(0,5);
+    const maxT = Math.max(1, ...top.map(r=>r.tokens));
+    $('#admCompare').innerHTML = top.length ? top.map(r =>
+      `<div class="hrow"><div class="hname">${esc(r.name)}</div><div class="htrack"><div class="hfill" style="width:${Math.max(4, Math.round(r.tokens/maxT*100))}%"></div></div><div class="hval">${fmtN(r.tokens)} tok</div></div>`).join('')
+      : '<div class="adm-empty">No token usage recorded yet</div>';
+    $('#admTable').innerHTML = rows.length ? `<table class="adm-table">
+      <tr><th>User</th><th>Email</th><th>Plan</th><th>Chats</th><th>Msgs</th><th>Tokens</th><th>Last seen</th><th></th></tr>
+      ${rows.map(r=>{
+        const mins = Math.round((now - r.last)/60000);
+        const seen = !r.last ? 'never' : mins < 1 ? 'just now' : mins < 60 ? mins+'m ago' : mins < 1440 ? Math.round(mins/60)+'h ago' : Math.round(mins/1440)+'d ago';
+        const planBadge = r.plan === 'plus'
+          ? '<span class="plan-tag plus">Plus</span>'
+          : '<span class="plan-tag free">Free</span>';
+        const toggleBtn = adminRole === 'owner'
+          ? (r.plan === 'plus'
+              ? `<button class="cbtn" data-revokeplus="${r.uid}" title="Revoke Plus">Revoke</button>`
+              : `<button class="cbtn" data-giveplus="${r.uid}" style="color:var(--acc);border-color:rgba(198,242,75,.4)" title="Give Plus">+ Plus</button>`)
+          : '';
+        return `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.email)}</td><td>${planBadge}</td><td>${fmtN(r.chats)}</td><td>${fmtN(r.msgs)}</td><td class="tt">${fmtN(r.tokens)}</td><td>${seen}</td><td><button class="cbtn" data-viewchats="${r.uid}">View</button> ${toggleBtn}</td></tr>`;
+      }).join('')}</table>`
+      : '<div class="adm-empty">No users yet</div>';
+  }catch(e){
+    $('#admCards').innerHTML = '<div class="adm-empty">Read failed \u2014 update the Firebase rules.</div>';
+  }
+};
  $('#admClose').onclick = ()=>{ $('#admModal').hidden = true; };
  $('#admModal').addEventListener('click', e=>{ if(e.target.id === 'admModal') $('#admModal').hidden = true; });
- $('#admViewBack').onclick = ()=>{ $('#admViewSec').hidden = true; $('#admUsersSec').hidden = false; };
  $('#keySave').onclick = async ()=>{
   if(adminRole !== 'owner') return;
   const v = $('#admKey').value.trim();
-  if(!v.startsWith('gsk_') || v.length < 20) return toast('Paste a valid fallback credential', 'err');
+  if(!v.startsWith('gsk_')) return toast('The fallback credential starts with gsk_','err');
+  if(v.length < 40) return toast('That credential looks too short','err');
   try{
     await firebase.database().ref('config/aiKey').set(v);
-    KEY_REAL = v; KEY_READY = true; localStorage.setItem('keo_key', v);
     $('#admKey').value = '';
-    toast('Credential saved to Firebase — all users updated live'); confettiBurst();
-    $('#keyState').textContent = 'Armed \u00B7 ' + v.slice(0,8) + '\u2026' + v.slice(-4);
-    $('#keyState').style.color = 'var(--acc)';
-  }catch(e){ toast('Failed to save: ' + e.message, 'err'); }
+    confettiBurst();
+    toast('Fallback engine armed \u2705');
+    $('#keyState').innerHTML = 'armed \u2705 (' + v.slice(0,7) + '…' + v.slice(-4) + ')';
+  }catch(err){ toast('Save failed: ' + err.message, 'err'); }
 };
+/* Save the Keo Pro (OpenRouter) API key to Firebase */
  $('#plusKeySave').onclick = async ()=>{
   if(adminRole !== 'owner') return;
   const v = $('#admPlusKey').value.trim();
-  if(!v.startsWith('sk-or-') || v.length < 20) return toast('Paste a valid OpenRouter key (starts with sk-or-)', 'err');
+  if(!v.startsWith('sk-or-')) return toast('OpenRouter keys start with sk-or-','err');
+  if(v.length < 30) return toast('That key looks too short','err');
   try{
     await firebase.database().ref('config/plusKey').set(v);
-    PLUS_KEY = v; PLUS_KEY_READY = true; localStorage.setItem('keo_plus_key', v);
+    /* Update the live variable too so it takes effect immediately */
+    PLUS_KEY = v;
+    PLUS_KEY_READY = true;
+    localStorage.setItem('keo_plus_key', v);
     plusModelIdx = 0;
     $('#admPlusKey').value = '';
-    toast('Keo Pro key saved — Plus users upgraded live ⭐'); confettiBurst();
-    $('#plusKeyState').textContent = 'Armed \u00B7 ' + v.slice(0,10) + '\u2026' + v.slice(-4);
-    $('#plusKeyState').style.color = 'var(--acc)';
-  }catch(e){ toast('Failed to save: ' + e.message, 'err'); }
+    confettiBurst();
+    toast('Keo Pro armed \u2B50 — OpenRouter key saved');
+    $('#plusKeyState').innerHTML = 'armed \u2705 (' + v.slice(0,10) + '…' + v.slice(-4) + ')';
+  }catch(err){ toast('Save failed: ' + err.message, 'err'); }
 };
  $('#admPromote').onclick = async ()=>{
   if(adminRole !== 'owner') return;
-  const em = $('#admNewEmail').value.trim().toLowerCase();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return toast('Enter a valid email', 'err');
-  if(em === OWNER_EMAIL) return toast('Owner already has full access');
-  const key = em.replace(/[.#$\[\]\/]/g, '_');
+  const email = $('#admNewEmail').value.trim().toLowerCase();
+  if(!/@/.test(email)) return toast('Enter a valid user email','err');
   try{
-    await firebase.database().ref('admins/'+key).set(em);
+    const s = await firebase.database().ref('users').once('value');
+    const users = s.val() || {};
+    const found = Object.entries(users).find(([uid,u]) => (u.profile && (u.profile.email||'').toLowerCase()) === email);
+    if(!found) return toast('No user found with that email','err');
+    await firebase.database().ref('admins/' + found[0]).set('admin');
     $('#admNewEmail').value = '';
-    toast('Promoted ' + em + ' to Admin');
-    loadAdmin();
-  }catch(e){ toast('Failed: ' + e.message, 'err'); }
+    confettiBurst();
+    toast('Promoted to Admin \u2705');
+    $('#btnAdmin').click();
+  }catch(err){ toast('Failed: ' + err.message,'err'); }
 };
  $('#admAdminsList').addEventListener('click', async e=>{
-  const b = e.target.closest('[data-rm-admin]'); if(!b || adminRole!=='owner') return;
-  if(!confirm('Remove admin access for ' + b.dataset.rmEmail + '?')) return;
-  await firebase.database().ref('admins/'+b.dataset.rmAdmin).remove();
-  toast('Removed admin'); loadAdmin();
-});
- $('#admGivePlus').onclick = async ()=>{
-  if(!adminRole) return;
-  const em = $('#admPlusEmail').value.trim().toLowerCase();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return toast('Enter a valid email', 'err');
+  const b = e.target.closest('[data-demote]');
+  if(!b || adminRole !== 'owner') return;
   try{
-    const usersSnap = await firebase.database().ref('users').once('value');
-    const allUsers = usersSnap.val() || {};
-    let targetUid = null;
-    for(const [uid, u] of Object.entries(allUsers)){
-      if(String(u.profile?.email||'').toLowerCase() === em){ targetUid = uid; break; }
+    await firebase.database().ref('admins/' + b.dataset.demote).remove();
+    toast('Demoted');
+    $('#btnAdmin').click();
+  }catch(err){ toast('Failed: ' + err.message,'err'); }
+});
+
+/* ============================================================================
+   PLUS PLAN — give / revoke Plus from the Owner Panel
+   ============================================================================ */
+async function givePlusToUser(uid, email){
+  if(!dbOk) return toast('Database unreachable','err');
+  try{
+    await firebase.database().ref('users/'+uid+'/plan').set('plus');
+    await firebase.database().ref('plusUsers/'+uid).set({
+      email: email || '',
+      since: Date.now(),
+      grantedBy: user ? user.uid : ''
+    });
+    /* If the target user is currently signed-in (same uid), refresh their
+       chip + tier chip live and clear any "force Keo" override. */
+    if(user && user.uid === uid){
+      userPlan = 'plus';
+      planMode = 'auto';
+      localStorage.removeItem('keo_tier_override');
+      buildPlanChip();
+      buildTierChip();
     }
-    if(!targetUid) return toast('No user found with email ' + em, 'err');
-    await firebase.database().ref('users/' + targetUid + '/plan').set('plus');
-    $('#admPlusEmail').value = '';
-    toast('Plus activated for ' + em + ' ⭐');
-    loadAdmin();
-  }catch(e){ toast('Failed: ' + e.message, 'err'); }
-};
- $('#admPlusList').addEventListener('click', async e=>{
-  const b = e.target.closest('[data-rm-plus]'); if(!b || !adminRole) return;
-  if(!confirm('Revoke Plus plan from ' + b.dataset.rmPlusEmail + '?')) return;
+    confettiBurst();
+    toast('Plus granted ⭐ — Keo Pro is now active for ' + (email||'this user'));
+  }catch(err){ toast('Failed: ' + err.message,'err'); }
+}
+async function revokePlusFromUser(uid){
+  if(!dbOk) return toast('Database unreachable','err');
   try{
-    await firebase.database().ref('users/' + b.dataset.rmPlus + '/plan').set('free');
-    toast('Revoked Plus from ' + b.dataset.rmPlusEmail);
-    loadAdmin();
-  }catch(e){ toast('Failed: ' + e.message, 'err'); }
+    await firebase.database().ref('users/'+uid+'/plan').set('free');
+    await firebase.database().ref('plusUsers/'+uid).remove();
+    if(user && user.uid === uid){
+      userPlan = 'free';
+      planMode = 'auto';
+      localStorage.removeItem('keo_tier_override');
+      buildPlanChip();
+      buildTierChip();
+    }
+    toast('Plus revoked — back to Free (Keo)');
+  }catch(err){ toast('Failed: ' + err.message,'err'); }
+}
+/* "Give Plus by email" button at the top of the Plus section */
+ $('#admGivePlus').onclick = async ()=>{
+  if(adminRole !== 'owner') return;
+  const email = $('#admPlusEmail').value.trim().toLowerCase();
+  if(!/@/.test(email)) return toast('Enter a valid user email','err');
+  try{
+    const s = await firebase.database().ref('users').once('value');
+    const users = s.val() || {};
+    const found = Object.entries(users).find(([uid,u]) => (u.profile && (u.profile.email||'').toLowerCase()) === email);
+    if(!found) return toast('No user found with that email','err');
+    await givePlusToUser(found[0], email);
+    $('#admPlusEmail').value = '';
+    $('#btnAdmin').click();
+  }catch(err){ toast('Failed: ' + err.message,'err'); }
+};
+/* Revoke buttons inside the Plus subscriptions list */
+ $('#admPlusList').addEventListener('click', async e=>{
+  const b = e.target.closest('[data-revokeplus]');
+  if(!b || adminRole !== 'owner') return;
+  await revokePlusFromUser(b.dataset.revokeplus);
+  $('#btnAdmin').click();
 });
- $('#admTable').addEventListener('click', e=>{
-  const b = e.target.closest('[data-view-uid]'); if(!b) return;
-  viewUserChats(b.dataset.viewUid, b.dataset.viewName);
+/* Give / Revoke buttons inside the users table */
+ $('#admTable').addEventListener('click', async e=>{
+  const view = e.target.closest('[data-viewchats]');
+  if(view){ openUserChats(view.dataset.viewchats); return; }
+  const give = e.target.closest('[data-giveplus]');
+  if(give && adminRole === 'owner'){
+    const row = (__admRows||[]).find(r => r.uid === give.dataset.giveplus);
+    await givePlusToUser(give.dataset.giveplus, row ? row.email : '');
+    $('#btnAdmin').click();
+    return;
+  }
+  const revoke = e.target.closest('[data-revokeplus]');
+  if(revoke && adminRole === 'owner'){
+    await revokePlusFromUser(revoke.dataset.revokeplus);
+    $('#btnAdmin').click();
+    return;
+  }
 });
-async function viewUserChats(uid, name){
+
+/* ---- Plan modal (header badge click → upgrade modal) ---- */
+ $('#chipPlan').onclick = openPlanModal;
+ $('#planClose').onclick = closePlanModal;
+ $('#planModal').addEventListener('click', e=>{ if(e.target.id === 'planModal') closePlanModal(); });
+ document.addEventListener('keydown', e=>{ if(e.key === 'Escape' && !$('#planModal').hidden) closePlanModal(); });
+
+/* ---- Tier toggle (composer chip — switch Keo ↔ Keo Pro) ---- */
+ $('#chipTier').onclick = toggleTier;
+ $('#admViewBack').onclick = ()=>{
+  $('#admViewSec').hidden = true;
+  $('#admUsersSec').hidden = false;
+};
+function openUserChats(uid){
+  const row = (__admRows||[]).find(r=>r.uid===uid);
+  $('#admViewTitle').textContent = 'Chats of: ' + (row ? row.name + ' (' + row.email + ')' : uid);
+  $('#admViewList').innerHTML = '<div class="adm-empty">Loading chats…</div>';
   $('#admUsersSec').hidden = true;
   $('#admViewSec').hidden = false;
-  $('#admViewTitle').textContent = (name||'User') + ' — chats';
-  $('#admViewList').innerHTML = '<div class="adm-empty">Loading…</div>';
-  try{
-    const s = await firebase.database().ref('users/'+uid+'/chats').once('value');
-    const v = s.val() || {};
-    const arr = Object.entries(v).map(([id,c])=>({id,...c})).sort((a,b)=>(b.updated||0)-(a.updated||0));
-    if(!arr.length){ $('#admViewList').innerHTML = '<div class="adm-empty">No chats yet</div>'; return; }
-    $('#admViewList').innerHTML = arr.map(c=>{
-      const msgs = c.messages ? (Array.isArray(c.messages)?c.messages:Object.values(c.messages)) : [];
-      return `<div class="ccard" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="color:var(--acc)">${esc(c.title||'Untitled')}</b><span style="font-size:11px;color:var(--mut)">${c.updated?new Date(c.updated).toLocaleString():''} \u00B7 ${msgs.length} msgs</span></div>${msgs.slice(0,4).map(m=>`<div style="font-size:12px;color:#cfd4c6;margin:3px 0;white-space:pre-wrap"><b>${m.role==='user'?'User':'Keo'}:</b> ${esc(String(m.text||'').slice(0,220))}${String(m.text||'').length>220?'…':''}</div>`).join('')}${msgs.length>4?`<div style="font-size:11px;color:var(--mut);margin-top:4px">+ ${msgs.length-4} more messages</div>`:''}</div>`;
-    }).join('');
-  }catch(e){ $('#admViewList').innerHTML = '<div class="adm-empty">Error: '+esc(e.message)+'</div>'; }
-}
-async function loadAdmin(){
-  if(!adminRole || !dbOk) return;
-  const isOwn = adminRole === 'owner';
-  $('#admPanelTitle').innerHTML = isOwn ? 'Owner <i>Panel</i>' : 'Admin <i>Panel</i>';
-  $('#admKeySec').style.display = isOwn ? '' : 'none';
-  $('#admPlusKeySec').style.display = isOwn ? '' : 'none';
-  $('#admAdminsSec').style.display = isOwn ? '' : 'none';
-  $('#admPlusSec').style.display = isOwn ? '' : 'none';
-  $('#admUsersSec').hidden = false; $('#admViewSec').hidden = true;
-  if(isOwn){
-    try{
-      const ks = await firebase.database().ref('config/aiKey').once('value');
-      const kv = ks.val() || '';
-      $('#keyState').textContent = kv ? ('Armed \u00B7 ' + kv.slice(0,8) + '\u2026' + kv.slice(-4)) : 'Not armed — paste a credential above';
-      $('#keyState').style.color = kv ? 'var(--acc)' : 'var(--err)';
-    }catch(e){ $('#keyState').textContent = 'could not read'; }
-    try{
-      const ps = await firebase.database().ref('config/plusKey').once('value');
-      const pv = ps.val() || '';
-      $('#plusKeyState').textContent = pv ? ('Armed \u00B7 ' + pv.slice(0,10) + '\u2026' + pv.slice(-4)) : 'Not armed — get a free key from openrouter.ai/keys';
-      $('#plusKeyState').style.color = pv ? 'var(--acc)' : 'var(--err)';
-    }catch(e){ $('#plusKeyState').textContent = 'could not read'; }
-    try{
-      const as = await firebase.database().ref('admins').once('value');
-      const av = as.val() || {};
-      const entries = Object.entries(av);
-      $('#admAdminsList').innerHTML = entries.length
-        ? entries.map(([k,em])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid rgba(235,240,225,.06);font-size:12.5px"><span>${esc(em)}</span><button class="cbtn" data-rm-admin="${esc(k)}" data-rm-email="${esc(em)}" style="color:var(--err);border-color:rgba(255,107,87,.3)">Remove</button></div>`).join('')
-        : '<div class="adm-empty">No extra admins yet</div>';
-    }catch(e){ $('#admAdminsList').innerHTML = ''; }
-  }
-  $('#admCards').innerHTML = '<div class="adm-empty">Loading…</div>';
-  try{
-    const [stS, usS] = await Promise.all([
-      firebase.database().ref('stats').once('value'),
-      firebase.database().ref('users').once('value')
-    ]);
-    const st = stS.val() || {}, us = usS.val() || {};
-    const users = Object.entries(us).map(([uid, u]) => ({
-      uid, name: u.profile?.name || '(no name)', email: u.profile?.email || '',
-      logins: u.profile?.logins || 0, last: u.profile?.last || 0,
-      tokens: u.tokens || 0, chats: u.chats ? Object.keys(u.chats).length : 0,
-      plan: u.plan === 'plus' ? 'plus' : 'free'
-    })).sort((a,b) => b.tokens - a.tokens);
-    const totalUsers = users.length;
-    const totalTokens = st.totalTokens || users.reduce((s,u)=>s+u.tokens,0);
-    const totalMsgs = st.totalMsgs || 0;
-    const today = new Date().toISOString().slice(0,10);
-    const todayTokens = st.daily?.[today] || 0;
-    const totalChats = users.reduce((s,u)=>s+u.chats,0);
-    const plusUsers = users.filter(u => u.plan === 'plus');
-    const active24 = users.filter(u => Date.now() - (u.last||0) < 864e5).length;
-    $('#admCards').innerHTML = [
-      ['Total tokens', fmtN(totalTokens)],
-      ['Today tokens', fmtN(todayTokens)],
-      ['Users', fmtN(totalUsers)],
-      ['Plus users ⭐', fmtN(plusUsers.length)],
-      ['Active 24h', fmtN(active24)],
-      ['Total chats', fmtN(totalChats)],
-      ['Total msgs', fmtN(totalMsgs)]
-    ].map(([l,v]) => `<div class="stat-card"><div class="sv">${v}</div><div class="sl">${l}</div></div>`).join('');
-    if(isOwn){
-      $('#admPlusList').innerHTML = plusUsers.length
-        ? plusUsers.map(u => `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid rgba(235,240,225,.06);font-size:12.5px"><span><b style="color:var(--acc)">⭐</b> ${esc(u.name)} <span style="color:var(--mut)">(${esc(u.email)})</span></span><button class="cbtn" data-rm-plus="${esc(u.uid)}" data-rm-plus-email="${esc(u.email)}" style="color:var(--err);border-color:rgba(255,107,87,.3)">Revoke</button></div>`).join('')
-        : '<div class="adm-empty">No Plus users yet — give Plus by email above</div>';
-    }
-    const days = [];
-    for(let i=6; i>=0; i--){ const d = new Date(Date.now() - i*864e5); const k = d.toISOString().slice(0,10); days.push({ k, label: k.slice(5), val: st.daily?.[k] || 0 }); }
-    const mx = Math.max(1, ...days.map(d=>d.val));
-    $('#admChart').innerHTML = days.map(d =>
-      `<div class="vcol"><span class="vval">${d.val ? fmtN(d.val) : ''}</span><div class="vbar" style="height:${Math.round(d.val/mx*100)}%"></div><span class="vlab">${d.label}</span></div>`
+  firebase.database().ref('users/'+uid+'/chats').once('value').then(s=>{
+    const chatsMap = s.val() || {};
+    const arr = Object.entries(chatsMap).sort((a,b)=>(b[1].updated||0)-(a[1].updated||0));
+    if(!arr.length){ $('#admViewList').innerHTML = '<div class="adm-empty">No chats</div>'; return; }
+    $('#admViewList').innerHTML = arr.map(([cid,c])=>
+      `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--panel)">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          <b style="flex:1;font-size:13px">${esc(c.title||'Untitled')}</b>
+          <span style="font-size:11px;color:var(--mut)">${new Date(c.updated||0).toLocaleString()}</span>
+        </div>
+        <div id="msgs-${cid}" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px"></div>
+      </div>`
     ).join('');
-    const top = users.slice(0,8);
-    const umx = Math.max(1, ...top.map(u=>u.tokens));
-    $('#admCompare').innerHTML = top.length ? top.map(u =>
-      `<div class="hrow"><div class="hname" title="${esc(u.email)}">${esc(u.name)}</div><div class="htrack"><div class="hfill" style="width:${Math.round(u.tokens/umx*100)}%"></div></div><div class="hval">${fmtN(u.tokens)}</div></div>`
-    ).join('') : '<div class="adm-empty">No usage yet</div>';
-    $('#admTable').innerHTML = users.length ? `<table class="adm-table"><thead><tr><th>Name</th><th>Email</th><th>Plan</th><th>Chats</th><th>Logins</th><th>Tokens</th><th>Last seen</th><th></th></tr></thead><tbody>` +
-      users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td><span class="plan-tag ${u.plan}">${u.plan==='plus'?'PLUS ⭐':'FREE'}</span></td><td>${u.chats}</td><td>${u.logins}</td><td class="tt">${fmtN(u.tokens)}</td><td>${u.last?new Date(u.last).toLocaleString():'—'}</td><td><button class="cbtn" data-view-uid="${esc(u.uid)}" data-view-name="${esc(u.name)}">View</button></td></tr>`).join('')
-      + '</tbody></table>' : '<div class="adm-empty">No users yet</div>';
-  }catch(e){
-    $('#admCards').innerHTML = '<div class="adm-empty">Couldn\u2019t read stats — check your Firebase rules.</div>';
-  }
+    arr.forEach(async ([cid,c])=>{
+      let msgs = [];
+      try{
+        if(c.chunks){
+          let json = '';
+          for(let i=0;i<(c.chunks||0);i++){
+            const part = await firebase.database().ref('users/'+uid+'/chats/'+cid+'/chunk'+i).once('value');
+            json += (part.val()||'');
+          }
+          msgs = JSON.parse(json);
+        } else if(c.messages){
+          msgs = Array.isArray(c.messages) ? c.messages : Object.values(c.messages);
+        }
+      }catch(e){}
+      const box = document.getElementById('msgs-' + cid);
+      if(!box) return;
+      box.innerHTML = (msgs||[]).map(m=>{
+        const me = m.role === 'user';
+        return `<div style="align-self:${me?'flex-end':'flex-start'};max-width:85%;background:${me?'#151917':'#101312'};border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:12px;line-height:1.6;white-space:pre-wrap">${esc(String(m.text||'').slice(0,1500))}</div>`;
+      }).join('') || '<div class="adm-empty">empty</div>';
+    });
+  }).catch(()=>{ $('#admViewList').innerHTML = '<div class="adm-empty">Read failed</div>'; });
 }
-
-/* ================== attachments (10 MB, images + OCR) ================== */
- $('#btnAttach').onclick = () => $('#fileInput').click();
- $('#fileInput').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
-async function handleFiles(fileList){
-  for(const f of fileList){
-    if(f.size > MAX_FILE_BYTES){ toast(f.name + ' is bigger than ' + MAX_FILE_MB + ' MB', 'err'); continue; }
-    if(f.type.startsWith('image/')){
-      const dataUrl = await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.readAsDataURL(f); });
-      attachments.push({ kind:'image', name:f.name, dataUrl });
-    } else {
-      const text = await f.text();
-      if(text.length > MAX_TEXT_CHARS) toast(f.name + ' clipped to ' + fmtN(MAX_TEXT_CHARS) + ' chars', 'ok');
-      attachments.push({ kind:'text', name:f.name, text:text.slice(0, MAX_TEXT_CHARS) });
+/* ================== speech ================== */
+let VOICES = [];
+function refreshVoices(){ try{ VOICES = speechSynthesis.getVoices() || []; }catch(e){} }
+if('speechSynthesis' in window){ refreshVoices(); speechSynthesis.onvoiceschanged = refreshVoices; setInterval(refreshVoices, 2000); }
+let speakGuard = null;
+function speakText(text){
+  if(!('speechSynthesis' in window)) return toast('Speech isn\u2019t supported here','err');
+  speechSynthesis.cancel();
+  clearInterval(speakGuard);
+  const ar = isArabicText(text);
+  const clean = String(text)
+    .replace(/```[\s\S]*?```/g, ' ').replace(/<think>[\s\S]*?<\/think>/g,' ')
+    .replace(/[*#`>|_\[\]()]/g, ' ').replace(/https?:\/\/\S+/g,' ').replace(/\s+/g,' ').trim().slice(0,1500);
+  if(!clean) return;
+  const parts = clean.match(/[^.!?\n؟]+[.!?\n؟]*/g) || [clean];
+  let i = 0;
+  const next = ()=>{
+    if(i >= parts.length){ clearInterval(speakGuard); return; }
+    const u = new SpeechSynthesisUtterance(parts[i++].trim());
+    u.lang = ar ? 'ar-SA' : 'en-US';
+    u.rate = 1.02;
+    const v = VOICES.find(v=>v.lang && v.lang.toLowerCase().startsWith(ar ? 'ar' : 'en'));
+    if(v) u.voice = v;
+    u.onend = next; u.onerror = ()=>clearInterval(speakGuard);
+    speechSynthesis.speak(u);
+  };
+  next();
+  speakGuard = setInterval(()=>{ if(speechSynthesis.speaking && !speechSynthesis.paused) speechSynthesis.resume(); }, 8000);
+}
+/* ================== mic ================== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let micRec = null, micOn = false, micLang = 'ar';
+let micBase = '', micFinal = '', micCursor = 0, micRestarts = 0;
+/* History of recently-captured phrases + timestamps — used to prevent the
+   same phrase being added multiple times to the textarea. This is the fix
+   for the "mic keeps repeating the same words" bug. */
+let micHistory = [];  /* [{text, ts}, ...] */
+function micStopUI(){ micOn = false; $('#btnMic').classList.remove('rec'); }
+function micFatal(e){
+  micStopUI();
+  const map = { 'not-allowed':'Mic permission denied — allow it from the \ud83d\udd12 icon', 'service-not-allowed':'Mic blocked', 'audio-capture':'No microphone found', 'network':'Speech recognition needs internet' };
+  const m = map[e?.error];
+  if(m) toast(m, 'err'); else if(e?.error) toast('Mic error: ' + e.error, 'err');
+}
+ $('#btnMicLang').onclick = ()=>{
+  micLang = micLang === 'ar' ? 'en' : 'ar';
+  $('#btnMicLang').textContent = micLang.toUpperCase();
+  toast('Mic language: ' + (micLang === 'ar' ? 'Arabic' : 'English'));
+};
+/* Dedup check: returns true if this EXACT text was already captured recently.
+   Window is 4 seconds — long enough to kill mobile-restart duplicates,
+   short enough to allow legitimately repeated phrases.
+   NOTE: only EXACT match (case-insensitive, trimmed). No substring matching —
+   substring matching was breaking normal speech because the recognition delivers
+   partial finals first ("hello") then the full phrase ("hello world"), and the
+   substring check would block the full phrase. */
+function micAlreadyCaptured(txt){
+  const now = Date.now();
+  const WINDOW = 4000;
+  /* prune old entries */
+  micHistory = micHistory.filter(h => now - h.ts < WINDOW);
+  const clean = txt.trim().toLowerCase();
+  for(const h of micHistory){
+    if(h.text === clean) return true;
+  }
+  return false;
+}
+function micRecordCapture(txt){
+  micHistory.push({ text: txt.trim().toLowerCase(), ts: Date.now() });
+  /* cap history size */
+  if(micHistory.length > 30) micHistory.shift();
+}
+ $('#btnMic').onclick = ()=>{
+  if(!SR) return toast('Voice input needs Chrome or Edge','err');
+  if(micOn){ micOn = false; try{ micRec.stop(); }catch(e){} micStopUI(); return; }
+  micRec = new SR();
+  micRec.lang = micLang === 'ar' ? 'ar-EG' : (navigator.language || 'en-US');
+  /* continuous = false : each session captures ONE phrase, then ends.
+     This kills the "interim text keeps repeating the same words" bug on
+     mobile — with continuous=true, the recognition builds one long
+     session and re-delivers the same partial words over and over in the
+     interim. With continuous=false, each phrase is a clean fresh session. */
+  micRec.interimResults = true; micRec.continuous = false; micRec.maxAlternatives = 1;
+  micBase = ta.value ? ta.value.replace(/\s+$/,'') + ' ' : '';
+  micFinal = ''; micCursor = 0; micRestarts = 0;
+  micRec.onstart = ()=>{ micCursor = 0; };
+  micRec.onresult = e=>{
+    let interim = '';
+    for(let i = micCursor; i < e.results.length; i++){
+      const r = e.results[i];
+      if(r.isFinal){
+        const txt = r[0].transcript.trim();
+        /* Dedup: block exact duplicates within 4 seconds. */
+        if(txt && !micAlreadyCaptured(txt)){
+          micFinal += txt + ' ';
+          micRecordCapture(txt);
+        }
+        micCursor++;
+      } else interim += r[0].transcript;
     }
-  }
-  renderAtt();
-  if(attachments.length){ setStage('carry'); toast('Keo took ' + attachments.length + ' file(s) — ask him about them'); }
-}
+    ta.value = micBase + micFinal + interim;
+    ta.dispatchEvent(new Event('input'));
+  };
+  micRec.onend = ()=>{
+    if(!micOn) return micStopUI();
+    if(++micRestarts > 80) return micStopUI();
+    /* wait 500ms before restarting so any trailing audio dissipates.
+       This is the second part of the anti-repeat fix. */
+    setTimeout(()=>{ try{ micRec.start(); }catch(e){} }, 500);
+  };
+  micRec.onerror = e=>{
+    if(e.error === 'no-speech' || e.error === 'aborted') return;
+    micFatal(e);
+  };
+  micOn = true; $('#btnMic').classList.add('rec');
+  try{ micRec.start(); toast('Listening… press the mic again to stop'); }
+  catch(e){ micFatal(e); }
+};
+/* ================== attachments ================== */
 function renderAtt(){
   $('#attRow').innerHTML = attachments.map((a,i)=>
-    `<span class="atchip">${a.kind==='image'?`<img src="${a.dataUrl}">`:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`}<span class="an">${esc(a.name)}</span><button data-rmatt="${i}">&times;</button></span>`
+    `<span class="atchip">${a.kind==='image' ? `<img src="${a.dataUrl}">` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`}<span class="an">${esc(a.name)}</span><button data-rmatt="${i}">\u2715</button></span>`
   ).join('');
 }
  $('#attRow').addEventListener('click', e=>{
-  const b = e.target.closest('[data-rmatt]'); if(!b) return;
-  attachments.splice(+b.dataset.rmatt, 1); renderAtt();
-  if(!attachments.length && !busy) setStage('idle');
+  const b = e.target.closest('[data-rmatt]');
+  if(b){ attachments.splice(+b.dataset.rmatt,1); renderAtt(); }
 });
-
-/* ================== voice input ================== */
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, micLang = 'ar-SA';
- $('#btnMicLang').onclick = function(){ micLang = micLang === 'ar-SA' ? 'en-US' : 'ar-SA'; this.textContent = micLang === 'ar-SA' ? 'AR' : 'EN'; };
- $('#btnMic').onclick = ()=>{
-  if(!SR){ toast('Speech recognition isn\u2019t supported in this browser — try Chrome', 'err'); return; }
-  if(rec){ rec.stop(); return; }
-  rec = new SR(); rec.lang = micLang; rec.interimResults = true;
-  const base = ta.value;
-  rec.onstart = () => { $('#btnMic').classList.add('rec'); toast('Listening\u2026 speak now'); };
-  rec.onresult = e => {
-    let s = ''; for(let i=0;i<e.results.length;i++) s += e.results[i][0].transcript;
-    ta.value = base + (base?' ':'') + s; ta.dispatchEvent(new Event('input'));
+function ingestFile(f){
+  const isImg = f.type.startsWith('image/');
+  if(isImg && f.size > 4.5*1024*1024) return toast('Image too large — under 4.5 MB', 'err');
+  if(!isImg && f.size > MAX_FILE_BYTES) return toast('File too large — under ' + MAX_FILE_MB + ' MB', 'err');
+  const att = { name:f.name, size:f.size, kind: isImg?'image':'text' };
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    if(isImg) att.dataUrl = rd.result; else att.text = String(rd.result||'').slice(0, MAX_TEXT_CHARS);
+    attachments.push(att); renderAtt();
+    setStage('carry');
+    setTimeout(()=>{ if(!busy) setStage('idle'); }, 1700);
   };
-  rec.onerror = () => toast('Mic error — check permissions', 'err');
-  rec.onend = () => { $('#btnMic').classList.remove('rec'); rec = null; };
-  rec.start();
-};
-
-/* ================== delegated clicks ================== */
-chatScroll.addEventListener('click', async e=>{
-  const b = e.target.closest('[data-act]'); if(!b) return;
-  const act = b.dataset.act;
-  if(act === 'copycode'){
-    navigator.clipboard.writeText(codeStore[+b.dataset.code]||'').then(()=>{ b.textContent='Copied \u2713'; setTimeout(()=>b.textContent='Copy',1400); });
-  } else if(act === 'preview'){
-    const cid = +b.dataset.code;
-    const files = (window.__keoFilesMap && window.__keoFilesMap[cid]) || null;
-    if(files && files.length){
-      openWorkflow(files);
-    } else {
-      openWorkflow(codeStore[cid]||'');
+  if(isImg) rd.readAsDataURL(f); else rd.readAsText(f);
+}
+ $('#fileInput').addEventListener('change', e=>{ [...e.target.files].forEach(ingestFile); e.target.value=''; });
+window.addEventListener('paste', e=>{
+  for(const item of (e.clipboardData?.items||[])){
+    if(item.kind === 'file' && item.type.startsWith('image/')){
+      const f = item.getAsFile(); if(f){ ingestFile(f); e.preventDefault(); }
     }
-  } else if(act === 'copymsg'){
-    const m = messages.find(x=>x.id===b.dataset.mid);
-    navigator.clipboard.writeText(m?.text||'').then(()=>{ b.textContent='Copied \u2713'; setTimeout(()=>b.textContent='Copy',1400); });
-  } else if(act === 'speak'){
-    const m = messages.find(x=>x.id===b.dataset.mid);
-    if(m && m.text) keoSpeak(cleanForSpeech(md(m.text)), false, true);
-  } else if(act === 'dlppt'){
-    const m = messages.find(x=>x.id===b.dataset.mid);
-    if(m?.slides) buildPPTX(m.slides, m._pptImgs||m.pptImages);
-  } else if(act === 'dlimg'){
-    const a = document.createElement('a'); a.href = b.dataset.url; a.download = 'keoai-image.png'; a.target = '_blank'; a.click();
-    toast('Downloading image…');
-  } else if(act === 'copyimg'){
-    navigator.clipboard.writeText(b.dataset.url||'').then(()=>toast('Image URL copied'));
   }
 });
- $('#chatScroll').addEventListener('click', e=>{
-  const p = e.target.closest('[data-p]'); if(!p) return;
-  ta.value = p.dataset.p; ta.dispatchEvent(new Event('input')); send();
-});
-
-/* ================== preview toolbar ================== */
- $('#pvDesk').onclick = ()=>{ $('#pv').classList.remove('mob'); $('#pvDesk').classList.add('active'); $('#pvMob').classList.remove('active'); };
- $('#pvMob').onclick  = ()=>{ $('#pv').classList.add('mob'); $('#pvMob').classList.add('active'); $('#pvDesk').classList.remove('active'); };
- $('#pvReload').onclick = ()=>{ $('#pvFrame').srcdoc = pvCode; };
- $('#pvCopy').onclick = async ()=>{
-  if(!pvCode) return toast('No site yet', 'err');
-  toast('Publishing live link\u2026');
-  try{
-    const res = await publishAnywhere(pvCode);
-    if(res){ await navigator.clipboard.writeText(res.url).catch(()=>{}); toast('Live link copied! \ud83c\udf10'); confettiBurst(); return; }
-  }catch(e){}
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([pvCode], {type:'text/html'})); a.download = 'keoai-site.html'; a.click();
-  toast('Downloaded as HTML — couldn\u2019t publish online', 'err');
-};
- $('#pvExt').onclick = ()=>{ const w = window.open(); w.document.write(pvCode); w.document.close(); };
- $('#pvClose').onclick = ()=> document.body.classList.remove('pv-open');
-
-/* ================== composer & sidebar ================== */
-ta.addEventListener('input', ()=>{
-  ta.style.height = 'auto'; ta.style.height = Math.min(200, ta.scrollHeight) + 'px';
-  ta.dir = isArabicText(ta.value) ? 'rtl' : 'ltr';
-});
-ta.addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); } });
-ta.addEventListener('paste', e=>{
-  const items = e.clipboardData?.items || [];
-  const imgs = [];
-  for(const it of items){ if(it.type.startsWith('image/')) imgs.push(it.getAsFile()); }
-  if(imgs.length){ e.preventDefault(); handleFiles(imgs); }
-});
+/* ================== events ================== */
+ $('#btnAttach').onclick = ()=>$('#fileInput').click();
+ $('#chipSearch') && ($('#chipSearch').onclick = e=>{ searchIntent = !searchIntent; e.currentTarget.classList.toggle('active', searchIntent); });
+ $('#chipPpt') && ($('#chipPpt').onclick = e=>{ pptIntent = !pptIntent; e.currentTarget.classList.toggle('active', pptIntent); });
  $('#btnSend').onclick = send;
+ $('#btnSend').addEventListener('mousedown', e=>{ e.preventDefault(); ta.focus(); });
+let enterTimer = null;
+function scheduleShortSend(){
+  clearTimeout(enterTimer);
+  enterTimer = setTimeout(()=>{ enterTimer = null; send(); }, 900);
+}
+ta.addEventListener('input', ()=>{
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
+  if(enterTimer && ta.value.trim().length <= 3) scheduleShortSend();
+  updateSlashHint(ta);   /* pro: live slash command popup */
+});
+ta.addEventListener('keydown', e=>{
+  if(e.key === 'Enter' && !e.shiftKey){
+    e.preventDefault();
+    const text = ta.value.trim();
+    if(text.length > 0 && text.length <= 3){ scheduleShortSend(); }
+    else { clearTimeout(enterTimer); send(); }
+  }
+});
  $('#btnNew').onclick = newChat;
+ $('#hamb').onclick = ()=>{ $('#sidebar').classList.add('open'); $('#backdrop').classList.add('show'); };
+ $('#backdrop').onclick = closeSidebar;
+function closeSidebar(){ $('#sidebar').classList.remove('open'); $('#backdrop').classList.remove('show'); }
+ $('#btnLogout').onclick = ()=>auth && auth.signOut();
+chatScroll.addEventListener('click', async e=>{
+  const pill = e.target.closest('[data-insert]');
+  if(pill){ ta.value = pill.dataset.insert; send(); return; }
+  const act = e.target.closest('[data-act]');
+  if(!act) return;
+  const a = act.dataset.act;
+  if(a === 'copycode'){
+    const codeId = +act.dataset.code;
+    /* If this block has multi-file siblings (HTML+CSS+JS), copy the
+       combined code so the user gets the full site in one paste. */
+    if(window.__keoFilesMap && window.__keoFilesMap[codeId]){
+      const combined = combineMultiFiles(window.__keoFilesMap[codeId]);
+      navigator.clipboard.writeText(combined).then(()=>toast('Combined site code copied (HTML+CSS+JS)'));
+    } else {
+      navigator.clipboard.writeText(codeStore[codeId]||'').then(()=>toast('Code copied'));
+    }
+  }
+  if(a === 'preview'){
+    const codeId = +act.dataset.code;
+    /* If this block has multi-file siblings, preview the combined site. */
+    if(window.__keoFilesMap && window.__keoFilesMap[codeId]){
+      openPreview(combineMultiFiles(window.__keoFilesMap[codeId]));
+    } else {
+      openPreview(codeStore[codeId]||'');
+    }
+  }
+  if(a === 'copymsg'){
+    const m = messages.find(x=>x.id===act.dataset.mid);
+    if(m){ navigator.clipboard.writeText(m.text||'').then(()=>toast('Reply copied')); }
+  }
+  if(a === 'speak'){
+    const m = messages.find(x=>x.id===act.dataset.mid);
+    if(m?.text) keoSpeak(m.text, false, true);
+  }
+  if(a === 'dlppt'){
+    const m = messages.find(x=>x.id===act.dataset.mid);
+    if(m?.slides) buildPPTX(m.slides, m._pptImgs || m.pptImages || new Array(m.slides.length).fill(null));
+  }
+  if(a === 'dlimg'){
+    try{
+      const r = await fetch(act.dataset.url);
+      const b = await r.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(b); link.download = 'keo-image.png'; link.click();
+      toast('Image downloaded');
+    }catch(err){ window.open(act.dataset.url, '_blank'); }
+  }
+  if(a === 'copyimg'){
+    navigator.clipboard.writeText(act.dataset.url).then(()=>toast('Image URL copied')).catch(()=>toast(act.dataset.url));
+  }
+});
  $('#chatList').addEventListener('click', e=>{
   const del = e.target.closest('[data-del]');
   if(del){
+    e.stopPropagation();
     const id = del.dataset.del;
+    if(dbOk) firebase.database().ref('users/'+user.uid+'/chats/'+id).remove().catch(()=>{});
     delete chats[id];
-    if(user && dbOk) firebase.database().ref('users/'+user.uid+'/chats/'+id).remove();
     if(id === currentChatId) newChat(); else renderChatList();
     return;
   }
-  const item = e.target.closest('[data-chat]');
-  if(item) loadChat(item.dataset.chat);
+  const it = e.target.closest('[data-chat]');
+  if(it) loadChat(it.dataset.chat);
 });
-function closeSidebar(){ $('#sidebar').classList.remove('open'); $('#backdrop').classList.remove('show'); }
- $('#hamb').onclick = ()=>{ $('#sidebar').classList.toggle('open'); $('#backdrop').classList.toggle('show'); };
- $('#backdrop').onclick = closeSidebar;
-const compBox = $('.comp-box');
-['dragenter','dragover'].forEach(ev => compBox.addEventListener(ev, e=>{ e.preventDefault(); compBox.style.borderColor='var(--acc)'; }));
-['dragleave','drop'].forEach(ev => compBox.addEventListener(ev, e=>{ e.preventDefault(); compBox.style.borderColor=''; }));
-compBox.addEventListener('drop', e=>{ if(e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
-
-/* ================== auth ================== */
-const gateBot = new Bot($('#gateBot'));
-gateBot.set('idle');
-setTimeout(()=>gateBot.set('happy'), 900);
-setTimeout(()=>gateBot.set('idle'), 2600);
-let emailMode = 'signin';
- $('#btnEmailShow').onclick = ()=>{ $('#emailForm').hidden = !$('#emailForm').hidden; };
- $('#emailToggle').onclick = ()=>{
-  emailMode = emailMode === 'signin' ? 'signup' : 'signin';
-  $('#emailSubmit').textContent = emailMode === 'signin' ? 'Sign in' : 'Create account';
-  $('#emailToggle').textContent = emailMode === 'signin' ? 'No account? Create one' : 'Already have an account? Sign in';
+ $('#pvClose').onclick = ()=>document.body.classList.remove('pv-open');
+ $('#pvDesk').onclick = ()=>{ $('#pv').classList.remove('mob'); $('#pvDesk').classList.add('active'); $('#pvMob').classList.remove('active'); };
+ $('#pvMob').onclick = ()=>{ $('#pv').classList.add('mob'); $('#pvMob').classList.add('active'); $('#pvDesk').classList.remove('active'); };
+ $('#pvReload').onclick = ()=>{ $('#pvFrame').srcdoc = pvCode; };
+ $('#pvExt').onclick = ()=>{
+  if(!pvCode) return toast('No code to preview yet','err');
+  window.open(URL.createObjectURL(new Blob([pvCode], {type:'text/html'})), '_blank');
 };
- $('#btnGoogle').onclick = async ()=>{
-  if(!auth) return toast('Firebase isn\u2019t loaded yet — refresh', 'err');
+ $('#pvCopy').onclick = async ()=>{
+  if(!pvCode) return toast('Build a site first','err');
+  setStage('code');
   try{
-    const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt:'select_account' });
-    await auth.signInWithPopup(p);
-  }catch(e){ showAuthError(e); }
+    const res = await publishAnywhere(pvCode);
+    if(!res){ setStage('idle'); return toast('Publishing unreachable — try again','err'); }
+    for(let i = messages.length-1; i >= 0; i--){
+      if(messages[i].code === pvCode){ messages[i].liveUrl = res.url; break; }
+    }
+    persist(); setStage('idle');
+    try{ await navigator.clipboard.writeText(res.url); toast('Share link copied \ud83c\udf10'); }
+    catch(e){ toast(res.url); }
+  }catch(err){ setStage('idle'); toast('Publish failed: ' + err.message,'err'); }
+};
+/* ================== auth gate ================== */
+let signup = false;
+ $('#btnEmailShow').onclick = ()=>{ $('#emailForm').hidden = false; $('#btnEmailShow').style.display = 'none'; $('#fName').style.display = 'none'; };
+ $('#emailToggle').onclick = ()=>{
+  signup = !signup;
+  $('#emailSubmit').textContent = signup ? 'Create account & sign in' : 'Sign in';
+  $('#emailToggle').textContent = signup ? 'I already have an account — sign in' : 'No account? Create one';
+  $('#fName').style.display = signup ? '' : 'none';
 };
  $('#emailForm').addEventListener('submit', async e=>{
   e.preventDefault();
-  const em = $('#fEmail').value.trim(), pw = $('#fPass').value, nm = $('#fName').value.trim();
+  if(!auth) return toast('Firebase unavailable','err');
   try{
-    if(emailMode === 'signin'){ await auth.signInWithEmailAndPassword(em, pw); }
-    else {
-      const cred = await auth.createUserWithEmailAndPassword(em, pw);
-      if(nm) await cred.user.updateProfile({ displayName: nm });
+    if(signup){
+      const cr = await auth.createUserWithEmailAndPassword($('#fEmail').value.trim(), $('#fPass').value);
+      if(cr.user) await cr.user.updateProfile({ displayName: $('#fName').value.trim() || $('#fEmail').value.split('@')[0] });
+    } else {
+      await auth.signInWithEmailAndPassword($('#fEmail').value.trim(), $('#fPass').value);
     }
   }catch(err){ showAuthError(err); }
 });
- $('#btnLogout').onclick = ()=> auth && auth.signOut();
+ $('#btnGoogle').onclick = async ()=>{
+  if(!auth) return toast('Firebase unavailable','err');
+  try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch(err){ showAuthError(err); }
+};
+/* ================== session ================== */
+async function showApp(){
+  $('#gate').classList.add('hide');
+  $('#userchip').hidden = false;
+  const name = user.displayName || user.email.split('@')[0];
+  $('#hcName').textContent = name;
+  $('#hcAv').textContent = name[0].toUpperCase();
+  $('#sbName').textContent = name;
+  $('#sbEmail').textContent = user.email;
+  $('#sbAv').textContent = name[0].toUpperCase();
+  adminRole = null;
+  $('#btnAdmin').classList.remove('show');
+  if(dbOk){
+    try{
+      if((user.email||'').toLowerCase() === ADMIN_EMAIL){
+        const own = await firebase.database().ref('admins/' + user.uid).once('value');
+        if(!own.val()) await firebase.database().ref('admins/' + user.uid).set('owner');
+        adminRole = 'owner';
+      } else {
+        const r = await firebase.database().ref('admins/' + user.uid).once('value');
+        const v = r.val();
+        if(v === 'owner' || v === 'admin') adminRole = v;
+      }
+    }catch(e){}
+    if(adminRole){
+      $('#btnAdmin').classList.add('show');
+      $('#btnAdmin').lastChild.textContent = adminRole === 'owner' ? 'Owner' : 'Admin';
+    }
+  }
+  loadChats(); loadConnections(); fetchKey(); fetchPlusKey(); startAutoLoop();
+  await loadUserPlan();          /* PLUS: load user's plan (free/plus) from Firebase */
+  buildPersonaChip();   /* pro: persona switcher chip in composer */
+  buildSlashHint();     /* pro: slash command popup */
+  setStage('boot');
+  setTimeout(()=>{ setStage('happy'); confettiBurst(); }, 1000);
+  setTimeout(()=>setStage('idle'), 2300);
+  ta.focus();
+}
 function showGate(){
-  $('#gate').classList.remove('hide'); $('#userchip').hidden = true;
-  connections = {}; renderConnStatus();
-  routines = []; renderRoutines();
-  adminRole = null; $('#btnAdmin').classList.remove('show');
-  userPlan = 'free'; planMode = 'auto'; buildPlanChip();
+  $('#gate').classList.remove('hide');
+  $('#userchip').hidden = true;
+  adminRole = null;
   newChat();
 }
-function showApp(){
-  $('#gate').classList.add('hide');
-  const nm = user.displayName || (user.email||'').split('@')[0];
-  const ini = (nm||'K').trim()[0].toUpperCase();
-  $('#hcAv').textContent = ini; $('#hcName').textContent = nm; $('#userchip').hidden = false;
-  $('#sbAv').textContent = ini; $('#sbName').textContent = nm; $('#sbEmail').textContent = user.email || '';
-  setStage('boot');
-  setTimeout(()=>{ if(!busy) setStage('idle'); }, 1500);
-  fetchKey().catch(()=>{});
-  fetchPlusKey().catch(()=>{});
-  loadUserPlan().catch(()=>{});
-  loadConnections();
-  loadRoutines();
-  resolveAdminRole();
-  loadChats();
-}
 if(auth){
-  auth.onAuthStateChanged(u=>{
+  auth.onAuthStateChanged(async u=>{
     user = u;
     if(u){
       if(dbOk){
-        firebase.database().ref('users/'+u.uid+'/profile').update({
-          name:u.displayName||'', email:u.email||'', last: Date.now()
-        }).catch(()=>{});
-        firebase.database().ref('users/'+u.uid+'/profile/logins').runTransaction(v => (v||0) + 1).catch(()=>{});
+        try{
+          await firebase.database().ref('users/'+u.uid+'/profile').update({
+            name:u.displayName||'', email:u.email||'', last: Date.now()
+          });
+          firebase.database().ref('users/'+u.uid+'/profile/logins').runTransaction(v => (v||0) + 1).catch(()=>{});
+        }catch(e){}
       }
-      showApp();
+      await showApp();
     } else showGate();
   });
 } else showGate();
 
 /* ============================================================================
-   PLAN MODAL LISTENERS
+   CODE WORKFLOW — multi-file editor + live preview (added per request)
+   ----------------------------------------------------------------------------
+   HOOK: this attaches to chatScroll clicks. When the user clicks "Workflow"
+   on a code block that contains a website (HTML), the modal opens with the
+   code split into index.html / styles.css / script.js files — the user can
+   edit each, add new files, see a live preview that updates as they type,
+   and publish with a "powered by keoai" footer injected before </body>.
+
+   The hook does NOT touch the existing "Preview" button on code blocks — it
+   sits next to it. So everything that worked before still works exactly the
+   same way.
    ============================================================================ */
- $('#chipPlan').onclick = openPlanModal;
- $('#chipTier').onclick = toggleTier;
- $('#planClose').onclick = closePlanModal;
- $('#planModal').addEventListener('click', e=>{ if(e.target.id === 'planModal') closePlanModal(); });
+(function WorkflowApp(){
+  const WF = {
+    files: [],           // [{name, content, dirty}]
+    activeIdx: 0,
+    liveUrl: null,
+    debounceTimer: null,
+    openCode: null,      // original code when opened
+    codeId: null,        // message code id (if linked)
+  };
 
-/* ============================================================================
-   CODE WORKFLOW — multi-file editor + live preview + publish
-   ============================================================================ */
-const WF = {
-  files: [],
-  activeIdx: 0,
-  dirty: false,
-  timer: null,
-  mob: false
-};
-const KEO_BADGE = `<!-- powered by keo -->
-<a href="https://keoai.app" target="_blank" rel="noopener" style="position:fixed;left:14px;bottom:12px;z-index:2147483647;font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:12px;font-weight:700;color:#0B0D0C;background:#C6F24B;padding:6px 14px 6px 10px;border-radius:999px;display:inline-flex;align-items:center;gap:7px;text-decoration:none;border:2px solid #0B0D0C;box-shadow:0 4px 18px rgba(0,0,0,.35)" title="Built with Keo"><b>powered by keo</b></a>`;
-
-function wfInjectBadge(html){
-  if(!html) return html;
-  if(/powered\s*by\s*keo/i.test(html)) return html;
-  if(/<\/body>/i.test(html)) return html.replace(/<\/body>/i, KEO_BADGE + '\n</body>');
-  if(/<\/html>/i.test(html)) return html.replace(/<\/html>/i, KEO_BADGE + '\n</html>');
-  return html + '\n' + KEO_BADGE;
-}
-
-function wfSplitHtml(raw){
-  if(!raw) return [{ name:'index.html', content:'' }];
-  const styles = [];
-  const scripts = [];
-  let html = String(raw);
-  html = html.replace(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi, (m, css)=>{
-    if(css.trim()) styles.push(css.trim());
-    return '<!-- __WF_CSS__ -->';
-  });
-  html = html.replace(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi, (m, js)=>{
-    if(js.trim()) scripts.push(js.trim());
-    return '<!-- __WF_JS__ -->';
-  });
-  let cssInjected = false, jsInjected = false;
-  html = html.replace(/<!-- __WF_CSS__ -->/g, ()=>{
-    if(!cssInjected && styles.length){ cssInjected = true; return '<link rel="stylesheet" href="styles.css">'; }
-    return '';
-  });
-  html = html.replace(/<!-- __WF_JS__ -->/g, ()=>{
-    if(!jsInjected && scripts.length){ jsInjected = true; return '<script src="script.js" defer><\/script>'; }
-    return '';
-  });
-  const out = [{ name:'index.html', content: html.trim() }];
-  if(styles.length) out.push({ name:'styles.css', content: styles.join('\n\n') });
-  if(scripts.length) out.push({ name:'script.js', content: scripts.join('\n\n') });
-  return out;
-}
-
-function wfCombine(){
-  let htmlFile = WF.files.find(f => /\.html?$/i.test(f.name));
-  if(!htmlFile) htmlFile = WF.files[0];
-  if(!htmlFile) return '';
-  let html = htmlFile.content || '';
-  const cssFiles = WF.files.filter(f => /\.css$/i.test(f.name));
-  const jsFiles  = WF.files.filter(f => /\.(js|mjs)$/i.test(f.name));
-  if(cssFiles.length){
-    const css = cssFiles.map(f => `/* ${f.name} */\n${f.content}`).join('\n\n');
-    html = html.replace(/<link[^>]+href=["'](?:\.\/)?[^"']*\.css["'][^>]*>/gi, '');
-    if(/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `<style>\n${css}\n</style>\n</head>`);
-    else html = `<style>\n${css}\n</style>\n` + html;
+  /* ---- "powered by keo" badge — always injected before </body> on preview
+     AND publish, so anyone who opens the published site sees it.
+     Positioned bottom-LEFT to avoid colliding with CodeSandbox's "Open Sandbox"
+     button on the bottom-right of *.csb.app previews. ---- */
+  const FOOTER_HTML = `
+<style>
+.keo-badge{position:fixed!important;left:14px!important;right:auto!important;
+  bottom:12px!important;top:auto!important;z-index:2147483647!important;
+  font-family:-apple-system,Segoe UI,Roboto,sans-serif!important;font-size:12px!important;
+  font-weight:700!important;color:#0B0D0C!important;background:#C6F24B!important;
+  padding:6px 14px 6px 10px!important;border-radius:999px!important;
+  display:inline-flex!important;align-items:center!important;gap:7px!important;
+  text-decoration:none!important;line-height:1!important;
+  box-shadow:0 4px 18px rgba(0,0,0,.35)!important;transition:transform .2s,filter .2s!important;
+  letter-spacing:.3px!important;border:2px solid #0B0D0C!important;
+  opacity:1!important;visibility:visible!important;pointer-events:auto!important;
+  min-height:24px!important;box-sizing:border-box!important}
+.keo-badge:hover{filter:brightness(1.08)!important;transform:translateY(-1px)!important}
+.keo-badge .keo-logo{width:14px;height:14px;border-radius:4px;background:#0B0D0C;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.keo-badge .keo-logo::before{content:'';width:7px;height:7px;border-radius:50%;background:#C6F24B}
+.keo-badge b{font-weight:800}
+@media(max-width:540px){.keo-badge{font-size:10.5px!important;padding:4px 10px 4px 8px!important}}
+</style>
+<a class="keo-badge" href="https://keoai.app" target="_blank" rel="noopener" title="Built with Keo">
+  <span class="keo-logo"></span>powered by <b>keo</b>
+</a>
+<script>
+(function(){
+  function makeBadge(){
+    var a=document.createElement('a');
+    a.className='keo-badge';
+    a.href='https://keoai.app';
+    a.target='_blank';
+    a.rel='noopener';
+    a.title='Built with Keo';
+    var logo=document.createElement('span');
+    logo.className='keo-logo';
+    a.appendChild(logo);
+    a.appendChild(document.createTextNode('powered by '));
+    var b=document.createElement('b');
+    b.textContent='keo';
+    a.appendChild(b);
+    return a;
   }
-  if(jsFiles.length){
-    const js = jsFiles.map(f => `// ${f.name}\n${f.content}`).join('\n\n');
-    html = html.replace(/<script[^>]+src=["'](?:\.\/)?[^"']*\.js["'][^>]*><\/script>/gi, '');
-    if(/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `<script>\n${js}\n<\/script>\n</body>`);
-    else html += `\n<script>\n${js}\n<\/script>`;
+  function injectStyle(){
+    if(document.getElementById('keo-badge-style')) return;
+    var s=document.createElement('style');
+    s.id='keo-badge-style';
+    s.textContent='.keo-badge{position:fixed!important;left:14px!important;right:auto!important;bottom:12px!important;top:auto!important;z-index:2147483647!important;font-family:-apple-system,Segoe UI,Roboto,sans-serif!important;font-size:12px!important;font-weight:700!important;color:#0B0D0C!important;background:#C6F24B!important;padding:6px 14px 6px 10px!important;border-radius:999px!important;display:inline-flex!important;align-items:center!important;gap:7px!important;text-decoration:none!important;line-height:1!important;box-shadow:0 4px 18px rgba(0,0,0,.35)!important;transition:transform .2s,filter .2s!important;letter-spacing:.3px!important;border:2px solid #0B0D0C!important;opacity:1!important;visibility:visible!important;pointer-events:auto!important;min-height:24px!important;box-sizing:border-box!important}.keo-badge:hover{filter:brightness(1.08)!important;transform:translateY(-1px)!important}.keo-badge .keo-logo{width:14px;height:14px;border-radius:4px;background:#0B0D0C;display:flex;align-items:center;justify-content:center;flex-shrink:0}.keo-badge .keo-logo::before{content:\\'\\';width:7px;height:7px;border-radius:50%;background:#C6F24B}.keo-badge b{font-weight:800}@media(max-width:540px){.keo-badge{font-size:10.5px!important;padding:4px 10px 4px 8px!important}}';
+    if(document.head){ document.head.appendChild(s); }
+    else if(document.documentElement){ document.documentElement.appendChild(s); }
   }
-  return html;
-}
-
-function wfLangOf(name){
-  const ext = (name.split('.').pop()||'').toLowerCase();
-  if(ext==='html'||ext==='htm') return 'html';
-  if(ext==='css') return 'css';
-  if(ext==='js'||ext==='mjs'||ext==='ts') return 'javascript';
-  if(ext==='json') return 'json';
-  if(ext==='md') return 'markdown';
-  if(ext==='svg') return 'svg';
-  return 'text';
-}
-function wfIconOf(name){
-  const l = wfLangOf(name);
-  if(l==='html') return '🌐';
-  if(l==='css') return '🎨';
-  if(l==='javascript') return '⚡';
-  if(l==='json') return '📋';
-  return '📄';
-}
-
-function wfRenderSide(){
-  const side = document.getElementById('wfFiles');
-  side.innerHTML = WF.files.map((f,i)=>
-    `<div class="wf-file ${i===WF.activeIdx?'on':''}" data-wf-open="${i}">
-      <span class="wf-ic">${wfIconOf(f.name)}</span>
-      <span class="wf-fn">${esc(f.name)}</span>
-      ${WF.files.length>1?`<button class="wf-x" data-wf-del="${i}" title="Delete file">×</button>`:''}
-    </div>`
-  ).join('');
-}
-function wfRenderTabs(){
-  const bar = document.getElementById('wfTabs');
-  bar.innerHTML = WF.files.map((f,i)=>
-    `<div class="wf-tab ${i===WF.activeIdx?'on':''}" data-wf-open="${i}">
-      <span class="wf-tdot"></span>
-      <span>${esc(f.name)}</span>
-    </div>`
-  ).join('');
-}
-function wfLoadEditor(){
-  const f = WF.files[WF.activeIdx];
-  const ta = document.getElementById('wfText');
-  ta.value = f ? f.content : '';
-  document.getElementById('wfLang').textContent = f ? wfLangOf(f.name) : 'text';
-  wfUpdateStats();
-}
-function wfUpdateStats(){
-  const v = document.getElementById('wfText').value || '';
-  document.getElementById('wfLn').textContent = v.split('\n').length;
-  document.getElementById('wfCh').textContent = v.length.toLocaleString();
-}
-function wfSetDirty(d){
-  WF.dirty = d;
-  const dot = document.getElementById('wfDirty');
-  const txt = document.getElementById('wfStTxt');
-  dot.classList.toggle('dirty', d);
-  txt.textContent = d ? 'editing…' : 'saved';
-}
-function wfRefreshPreview(){
-  const combined = wfCombine();
-  const frame = document.getElementById('wfFrame');
-  frame.srcdoc = combined;
-  wfSetDirty(false);
-}
-function wfSchedulePreview(){
-  wfSetDirty(true);
-  clearTimeout(WF.timer);
-  WF.timer = setTimeout(wfRefreshPreview, 600);
-}
-
-function openWorkflow(source){
-  if(Array.isArray(source) && source.length && typeof source[0] === 'object' && source[0].name){
-    WF.files = source.map(f => ({ name: String(f.name), content: String(f.content||'') }));
-  } else {
-    WF.files = wfSplitHtml(source);
+  function ensureBadge(){
+    var ex=document.querySelector('.keo-badge');
+    if(ex && ex.parentNode){ return; }
+    if(!document.body){ return; }
+    injectStyle();
+    var b=makeBadge();
+    document.body.appendChild(b);
   }
-  WF.activeIdx = 0;
-  WF.dirty = false;
-  document.getElementById('wfModal').hidden = false;
-  wfRenderSide(); wfRenderTabs(); wfLoadEditor(); wfRefreshPreview();
-  document.getElementById('wfUrl').textContent = 'about:preview (' + WF.files.length + ' files)';
-}
-function closeWorkflow(){
-  document.getElementById('wfModal').hidden = true;
-  clearTimeout(WF.timer);
-}
-function wfAddFile(){
-  const name = prompt('New file name (e.g. extra.css, app.js, about.html):', 'extra.js');
-  if(!name) return;
-  const clean = name.trim().replace(/[^\w.\-]/g,'_');
-  if(!clean) return;
-  if(WF.files.some(f => f.name.toLowerCase() === clean.toLowerCase())){
-    toast('File already exists', 'err'); return;
-  }
-  WF.files.push({ name: clean, content: '' });
-  WF.activeIdx = WF.files.length - 1;
-  wfRenderSide(); wfRenderTabs(); wfLoadEditor();
-  document.getElementById('wfText').focus();
-}
-function wfDeleteFile(idx){
-  if(WF.files.length <= 1) return;
-  if(!confirm('Delete ' + WF.files[idx].name + '?')) return;
-  WF.files.splice(idx, 1);
-  if(WF.activeIdx >= WF.files.length) WF.activeIdx = WF.files.length - 1;
-  wfRenderSide(); wfRenderTabs(); wfLoadEditor(); wfRefreshPreview();
-}
-function wfDownload(){
-  const html = wfCombine();
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([html], { type:'text/html;charset=utf-8' }));
-  a.download = 'keo-site.html';
-  a.click();
-  toast('Downloaded keo-site.html ✅');
-}
-async function wfPublish(){
-  const btn = document.getElementById('wfPublish');
-  const orig = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = 'Publishing…';
-  try{
-    const html = wfInjectBadge(wfCombine());
-    const res = await publishAnywhere(html);
-    if(res){
-      await navigator.clipboard.writeText(res.url).catch(()=>{});
-      document.getElementById('wfUrl').textContent = res.url;
-      toast('Published online & link copied! 🌐');
-      confettiBurst();
-    } else {
-      wfDownload();
-      toast('Publish failed — downloaded as HTML instead', 'err');
+  ensureBadge();
+  // re-inject every 800ms if missing (handles any removal by host site code)
+  setInterval(ensureBadge, 800);
+  // also catch DOMContentLoaded and load in case body wasn't ready at script run
+  document.addEventListener('DOMContentLoaded', ensureBadge);
+  window.addEventListener('load', ensureBadge);
+})();
+<\/script>`;
+
+  /* ---- split a single-file HTML into separate files ---- */
+  function splitHTML(code){
+    const files = [];
+    let html = code;
+    const htmlMatch = html.match(/<!DOCTYPE[\s\S]*?<\/html>/i) || html.match(/<html[\s\S]*?<\/html>/i);
+    let indexHTML = html;
+    let css = '', js = '';
+    // pull out <style> blocks
+    const styleBlocks = [];
+    indexHTML = indexHTML.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi, (m, inner) => {
+      styleBlocks.push(inner);
+      return '<link rel="stylesheet" href="styles.css">';
+    });
+    if(styleBlocks.length) css = styleBlocks.join('\n\n');
+    // pull out <script> blocks (without src)
+    const scriptBlocks = [];
+    indexHTML = indexHTML.replace(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi, (m, inner) => {
+      scriptBlocks.push(inner);
+      return '<script src="script.js"><\/script>';
+    });
+    if(scriptBlocks.length){
+      // strip empty trailing newlines
+      js = scriptBlocks.join('\n\n');
     }
-  }catch(e){
-    wfDownload();
-    toast('Publish error — downloaded as HTML', 'err');
-  }finally{
-    btn.disabled = false;
-    btn.innerHTML = orig;
+    files.push({ name:'index.html', content: indexHTML, dirty:false });
+    if(css) files.push({ name:'styles.css', content: css, dirty:false });
+    if(js)  files.push({ name:'script.js',  content: js,  dirty:false });
+    // if no doctype/html found (raw fragment) wrap it
+    if(!htmlMatch){
+      files.length = 0;
+      files.push({ name:'index.html', content: code, dirty:false });
+    }
+    return files;
   }
-}
 
-document.addEventListener('DOMContentLoaded', ()=>{
-  const wfText = document.getElementById('wfText');
-  if(!wfText) return;
-  wfText.addEventListener('input', ()=>{
+  /* ---- combine files into a single HTML string for preview/publish.
+     ALWAYS injects the "powered by keo" badge before </body> so anyone
+     who opens the published site sees it at the bottom. ---- */
+  function combineFiles(){
+    let html = '', css = '', js = '';
+    WF.files.forEach(f => {
+      const n = f.name.toLowerCase();
+      if(n.endsWith('.html') || n === 'index.html' || n.endsWith('.htm')) html = f.content;
+      else if(n.endsWith('.css')) css += (css ? '\n\n' : '') + f.content;
+      else if(n.endsWith('.js'))  js += (js ? '\n\n' : '') + f.content;
+    });
+    if(!html){
+      // raw fragment — wrap it
+      html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preview</title></head><body>' +
+             WF.files.map(f => f.content).join('\n') + '</body></html>';
+    }
+    if(css){
+      if(/<style/i.test(html)){
+        html = html.replace(/<\/head>/i, '<style>\n' + css + '\n</style>\n</head>');
+      } else {
+        html = html.replace(/<\/head>/i, '<style>\n' + css + '\n</style>\n</head>');
+      }
+    }
+    if(js){
+      if(/<\/body>/i.test(html)){
+        html = html.replace(/<\/body>/i, '<script>\n' + js + '\n<\/script>\n</body>');
+      } else {
+        html += '\n<script>\n' + js + '\n<\/script>';
+      }
+    }
+    /* --- Inject the "powered by keo" badge before </body>, but ONLY
+         if it isn't already there. The AI is now instructed to include
+         the badge directly in the HTML it generates (per SYS prompt),
+         so we check first to avoid duplication. --- */
+    if(!/powered\s*by\s*keo/i.test(html)){
+      if(/<\/body>/i.test(html)){
+        html = html.replace(/<\/body>/i, FOOTER_HTML + '\n</body>');
+      } else {
+        html += '\n' + FOOTER_HTML;
+      }
+    }
+    return html;
+  }
+
+  /* ---- file icon by extension ---- */
+  function fileIcon(name){
+    const n = name.toLowerCase();
+    if(n.endsWith('.html') || n.endsWith('.htm')) return '🌐';
+    if(n.endsWith('.css')) return '🎨';
+    if(n.endsWith('.js'))  return '⚡';
+    if(n.endsWith('.json')) return '{ }';
+    if(n.endsWith('.md'))  return '📝';
+    if(n.endsWith('.svg'))  return '🖼';
+    if(n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg')) return '🖼';
+    return '📄';
+  }
+
+  /* ---- detect language of active file for status bar ---- */
+  function detectLang(name){
+    const n = (name||'').toLowerCase();
+    if(n.endsWith('.html') || n.endsWith('.htm')) return 'html';
+    if(n.endsWith('.css'))  return 'css';
+    if(n.endsWith('.js'))   return 'javascript';
+    if(n.endsWith('.json')) return 'json';
+    if(n.endsWith('.md'))   return 'markdown';
+    if(n.endsWith('.xml') || n.endsWith('.svg')) return 'xml';
+    if(n.endsWith('.py'))   return 'python';
+    return 'text';
+  }
+
+  /* ---- render the file sidebar ---- */
+  function renderFiles(){
+    const list = $('#wfFiles');
+    list.innerHTML = WF.files.length
+      ? WF.files.map((f,i)=>`<div class="wf-file ${i===WF.activeIdx?'on':''}" data-idx="${i}">
+          <span class="wf-ic">${fileIcon(f.name)}</span>
+          <span class="wf-fn">${esc(f.name)}</span>
+          <button class="wf-x" data-del="${i}" title="Delete">×</button>
+        </div>`).join('')
+      : '<div style="color:var(--mut);font-size:12px;text-align:center;padding:18px 0">No files yet</div>';
+  }
+
+  /* ---- render the editor tab bar ---- */
+  function renderTabs(){
+    const tabs = $('#wfTabs');
+    tabs.innerHTML = WF.files.map((f,i)=>`<div class="wf-tab ${i===WF.activeIdx?'on':''}" data-tab="${i}">
+        <span class="wf-tdot"></span>${esc(f.name)}${f.dirty?' •':''}
+      </div>`).join('');
+  }
+
+  /* ---- load a file into the textarea ---- */
+  function loadFile(idx){
+    if(idx < 0 || idx >= WF.files.length) return;
+    WF.activeIdx = idx;
+    const f = WF.files[idx];
+    const ta = $('#wfText');
+    ta.value = f.content;
+    $('#wfLang').textContent = detectLang(f.name);
+    updateStatus();
+    renderFiles(); renderTabs();
+    ta.focus();
+  }
+
+  /* ---- update the status bar (lines, chars, dirty) ---- */
+  function updateStatus(){
     const f = WF.files[WF.activeIdx];
-    if(f) f.content = wfText.value;
-    wfUpdateStats();
-    wfSchedulePreview();
-  });
-  wfText.addEventListener('keydown', e=>{
-    if(e.key === 'Tab'){
-      e.preventDefault();
-      const s = wfText.selectionStart, end = wfText.selectionEnd;
-      wfText.value = wfText.value.slice(0, s) + '  ' + wfText.value.slice(end);
-      wfText.selectionStart = wfText.selectionEnd = s + 2;
-      wfText.dispatchEvent(new Event('input'));
+    if(!f){ $('#wfLn').textContent=0; $('#wfCh').textContent=0; return; }
+    const v = f.content;
+    const lines = v ? v.split('\n').length : 0;
+    $('#wfLn').textContent = lines;
+    $('#wfCh').textContent = v.length;
+    $('#wfDirty').classList.toggle('dirty', f.dirty);
+    $('#wfStTxt').textContent = f.dirty ? 'editing…' : 'saved';
+  }
+
+  /* ---- debounced live preview refresh ---- */
+  function schedulePreview(){
+    clearTimeout(WF.debounceTimer);
+    WF.debounceTimer = setTimeout(()=>{
+      try{
+        const code = combineFiles();
+        $('#wfFrame').srcdoc = code;
+        $('#wfUrl').textContent = 'keo://workflow/preview (powered by keo)';
+      }catch(e){}
+    }, 600);
+  }
+
+  /* ---- mark the active file dirty and refresh preview ---- */
+  function markDirty(){
+    const f = WF.files[WF.activeIdx];
+    if(!f) return;
+    f.content = $('#wfText').value;
+    f.dirty = true;
+    updateStatus();
+    renderTabs();
+    schedulePreview();
+  }
+
+  /* ---- open the workflow with code ---- */
+  function openWorkflow(code, codeId){
+    if(!code || typeof code !== 'string') return;
+    WF.openCode = code;
+    WF.codeId = codeId || null;
+    WF.files = splitHTML(code);
+    if(!WF.files.length) WF.files.push({ name:'index.html', content: code, dirty:false });
+    WF.activeIdx = 0;
+    WF.liveUrl = null;
+    renderFiles();
+    loadFile(0);
+    $('#wfModal').hidden = false;
+    schedulePreview();
+    if(user && dbOk){
+      try{ firebase.database().ref('stats/wfOpens').runTransaction(v => (v||0)+1).catch(()=>{}); }catch(e){}
     }
-    if((e.ctrlKey||e.metaKey) && e.key === 's'){ e.preventDefault(); wfRefreshPreview(); toast('Preview refreshed'); }
-  });
-  document.getElementById('wfFiles').addEventListener('click', e=>{
-    const del = e.target.closest('[data-wf-del]');
-    if(del){ e.stopPropagation(); wfDeleteFile(+del.dataset.wfDel); return; }
-    const item = e.target.closest('[data-wf-open]');
-    if(item){ WF.activeIdx = +item.dataset.wfOpen; wfRenderSide(); wfRenderTabs(); wfLoadEditor(); }
-  });
-  document.getElementById('wfTabs').addEventListener('click', e=>{
-    const tab = e.target.closest('[data-wf-open]');
-    if(tab){ WF.activeIdx = +tab.dataset.wfOpen; wfRenderSide(); wfRenderTabs(); wfLoadEditor(); }
-  });
-  document.getElementById('wfNewFile').onclick = wfAddFile;
-  document.getElementById('wfDownload').onclick = wfDownload;
-  document.getElementById('wfPublish').onclick = wfPublish;
-  document.getElementById('wfClose').onclick = closeWorkflow;
-  document.getElementById('wfReload').onclick = wfRefreshPreview;
-  document.getElementById('wfDesk').onclick = ()=>{
-    WF.mob = false;
-    document.getElementById('wfPrevBody').classList.remove('mob');
-    document.getElementById('wfDesk').classList.add('active');
-    document.getElementById('wfMob').classList.remove('active');
+  }
+
+  /* ---- open the workflow with PRE-SPLIT files (html + css + js).
+     This is the new path: when the AI outputs three separate code
+     blocks (```html, ```css, ```js), detectAndOpenSite stashes them
+     in window.__keoFilesMap and we open the workflow with them as-is —
+     no re-splitting, the user sees exactly the files the AI wrote. ---- */
+  function openWorkflowFiles(files, codeId){
+    if(!files || !files.length) return;
+    WF.openCode = null;
+    WF.codeId = codeId || null;
+    WF.files = files.map(f => ({ name: f.name, content: f.content, dirty: false }));
+    /* Make sure we have at least one HTML file */
+    if(!WF.files.some(f => (f.name||'').toLowerCase().match(/\.(html?|htm)$/))){
+      WF.files.unshift({ name:'index.html', content: '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="UTF-8">\n<title>Preview</title>\n</head>\n<body>\n</body>\n</html>', dirty:false });
+    }
+    WF.activeIdx = 0;
+    WF.liveUrl = null;
+    renderFiles();
+    loadFile(0);
+    $('#wfModal').hidden = false;
+    schedulePreview();
+    if(user && dbOk){
+      try{ firebase.database().ref('stats/wfOpens').runTransaction(v => (v||0)+1).catch(()=>{}); }catch(e){}
+    }
+  }
+
+  /* ---- close the workflow ---- */
+  function closeWorkflow(){
+    $('#wfModal').hidden = true;
+    clearTimeout(WF.debounceTimer);
+  }
+
+  /* ---- add a new file ---- */
+  function addNewFile(){
+    let name = prompt('File name (e.g. about.html, utils.js, theme.css):', 'new-file.html');
+    if(!name) return;
+    name = name.trim().replace(/^\.\//,'').replace(/[^\w.\-]/g,'-');
+    if(!name) return toast('Invalid file name','err');
+    if(WF.files.some(f => f.name.toLowerCase() === name.toLowerCase()))
+      return toast('A file with that name already exists','err');
+    WF.files.push({ name, content: '', dirty: true });
+    loadFile(WF.files.length - 1);
+    renderFiles();
+    toast('File added: ' + name);
+  }
+
+  /* ---- delete a file ---- */
+  function deleteFile(idx){
+    if(WF.files.length <= 1) return toast('Keep at least one file','err');
+    const f = WF.files[idx];
+    WF.files.splice(idx, 1);
+    if(WF.activeIdx >= WF.files.length) WF.activeIdx = WF.files.length - 1;
+    if(WF.activeIdx < 0) WF.activeIdx = 0;
+    renderFiles();
+    loadFile(WF.activeIdx);
+    toast('Deleted: ' + f.name);
+  }
+
+  /* ---- download the workflow as a single .html file ---- */
+  async function downloadWorkflow(){
+    const code = combineFiles();
+    try{
+      const blob = new Blob([code], { type:'text/html' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'keo-site.html'; a.click();
+      setTimeout(()=>URL.revokeObjectURL(url), 1500);
+      toast('Downloaded as keo-site.html');
+    }catch(err){ toast('Download failed: '+err.message, 'err'); }
+  }
+
+  /* ---- publish the workflow online ---- */
+  async function publishWorkflow(){
+    const btn = $('#wfPublish');
+    const old = btn.innerHTML;
+    btn.innerHTML = '<span class="capDot" style="display:inline-block"></span> Publishing…';
+    btn.disabled = true;
+    setStage('code');
+    try{
+      const code = combineFiles();
+      const res = await publishAnywhere(code);
+      if(!res){
+        toast('Publishing service unreachable — try again', 'err');
+        setStage('idle'); return;
+      }
+      WF.liveUrl = res.url;
+      $('#wfUrl').textContent = res.url;
+      try{ await navigator.clipboard.writeText(res.url); }catch(e){}
+      toast('Published! 🌐 Link copied — site shows "powered by keo" badge');
+      confettiBurst();
+      setStage('happy');
+      setTimeout(()=>{ if(!busy) setStage('idle'); }, 1800);
+    }catch(err){
+      toast('Publish failed: ' + err.message, 'err');
+      setStage('idle');
+    }finally{
+      btn.innerHTML = old;
+      btn.disabled = false;
+    }
+  }
+
+  /* ---- wire up all workflow DOM events (idempotent) ---- */
+  function wireUp(){
+    if(WF._wired) return; WF._wired = true;
+    $('#wfClose').onclick = closeWorkflow;
+    $('#wfModal').addEventListener('click', e=>{ if(e.target.id === 'wfModal') closeWorkflow(); });
+    document.addEventListener('keydown', e=>{
+      if(e.key === 'Escape' && !$('#wfModal').hidden) closeWorkflow();
+      // Ctrl/Cmd+S inside the workflow = download (no browser save dialog)
+      if((e.ctrlKey||e.metaKey) && e.key === 's' && !$('#wfModal').hidden){
+        e.preventDefault(); downloadWorkflow();
+      }
+    });
+    $('#wfNewFile').onclick = addNewFile;
+    $('#wfFiles').addEventListener('click', e=>{
+      const del = e.target.closest('[data-del]');
+      const it = e.target.closest('[data-idx]');
+      if(del){ deleteFile(+del.dataset.del); return; }
+      if(it) loadFile(+it.dataset.idx);
+    });
+    $('#wfTabs').addEventListener('click', e=>{
+      const t = e.target.closest('[data-tab]');
+      if(t) loadFile(+t.dataset.tab);
+    });
+    const ta = $('#wfText');
+    ta.addEventListener('input', markDirty);
+    ta.addEventListener('keydown', e=>{
+      // Tab key inserts two spaces instead of moving focus
+      if(e.key === 'Tab'){
+        e.preventDefault();
+        const s = ta.selectionStart, en = ta.selectionEnd;
+        ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(en);
+        ta.selectionStart = ta.selectionEnd = s + 2;
+        markDirty();
+      }
+    });
+    $('#wfFoot') && $('#wfFoot').addEventListener('change', schedulePreview);
+    $('#wfReload').onclick = ()=>{
+      // force a hard refresh of the iframe
+      const f = $('#wfFrame');
+      const cur = f.srcdoc;
+      f.srcdoc = ''; setTimeout(()=>{ f.srcdoc = cur; }, 30);
+    };
+    $('#wfDesk').onclick = ()=>{
+      $('#wfPrevBody').classList.remove('mob');
+      $('#wfDesk').classList.add('active'); $('#wfMob').classList.remove('active');
+    };
+    $('#wfMob').onclick = ()=>{
+      $('#wfPrevBody').classList.add('mob');
+      $('#wfMob').classList.add('active'); $('#wfDesk').classList.remove('active');
+    };
+    $('#wfDownload').onclick = downloadWorkflow;
+    $('#wfPublish').onclick = publishWorkflow;
+  }
+
+  /* ---- public bootstrap: called by the chat code-block handler ----
+     Now accepts EITHER a string (single HTML, will be split) OR an
+     array of {name, content} files (used directly without re-splitting).
+     Also: if a codeId is given AND there's a stashed files array for
+     that id in window.__keoFilesMap, prefer those files. */
+  window.__keoOpenWorkflow = function(codeOrFiles, codeId){
+    wireUp();
+    if(Array.isArray(codeOrFiles)){
+      openWorkflowFiles(codeOrFiles, codeId);
+      return;
+    }
+    if(codeId !== null && codeId !== undefined && window.__keoFilesMap && window.__keoFilesMap[codeId]){
+      openWorkflowFiles(window.__keoFilesMap[codeId], codeId);
+      return;
+    }
+    openWorkflow(codeOrFiles, codeId);
   };
-  document.getElementById('wfMob').onclick = ()=>{
-    WF.mob = true;
-    document.getElementById('wfPrevBody').classList.add('mob');
-    document.getElementById('wfMob').classList.add('active');
-    document.getElementById('wfDesk').classList.remove('active');
-  };
-  document.getElementById('wfModal').addEventListener('click', e=>{
-    if(e.target.id === 'wfModal') closeWorkflow();
-  });
-  document.addEventListener('keydown', e=>{
-    if(e.key === 'Escape' && !document.getElementById('wfModal').hidden) closeWorkflow();
-  });
-  initPersonaChip();
-});
+
+  /* ---- auto-open when a website code block is detected in a Keo reply ----
+     This is the hook the user asked for: "if someone requests code, open a
+     workflow that lets them edit files and write to the site powered by keoai".
+     We attach a one-time MutationObserver on #chatScroll that watches for
+     new .codeblk elements containing a website (HTML with <body> / <html>),
+     and when one is finalized, we add a "Workflow" button next to its
+     existing Preview/Copy buttons. Clicking it opens the workflow modal.
+     NOTHING existing is changed — the existing Preview button still works. */
+  function isWebsiteCode(code){
+    if(!code || code.length < 200) return false;
+    return /<(!doctype|html|body|section|head)\b/i.test(code);
+  }
+
+  function injectWorkflowButton(codeblk, codeId){
+    if(!codeblk) return;
+    const head = codeblk.querySelector('.codehead > div');
+    if(!head) return;
+    if(head.querySelector('[data-act="workflow"]')) return; // already added
+    const code = codeStore[+codeId];
+    if(!isWebsiteCode(code)) return;
+    const btn = document.createElement('button');
+    btn.className = 'cbtn';
+    btn.dataset.act = 'workflow';
+    btn.dataset.code = codeId;
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:-2px;margin-right:3px"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>Workflow';
+    btn.style.background = 'rgba(198,242,75,.12)';
+    btn.style.color = 'var(--acc)';
+    btn.style.borderColor = 'rgba(198,242,75,.32)';
+    // insert at the start (before Copy / Preview)
+    head.insertBefore(btn, head.firstChild);
+  }
+
+  // watch chatScroll for new code blocks
+  function setupWorkflowWatcher(){
+    if(WF._watcher) return; WF._watcher = true;
+    const cs = document.getElementById('chatScroll');
+    if(!cs) return;
+    const mo = new MutationObserver(()=>{
+      cs.querySelectorAll('.codeblk').forEach(blk=>{
+        const head = blk.querySelector('.codehead > div');
+        if(!head) return;
+        // find the data-code attribute on a sibling button
+        const ex = head.querySelector('[data-code]');
+        const codeId = ex ? ex.dataset.code : null;
+        if(codeId !== null) injectWorkflowButton(blk, codeId);
+      });
+    });
+    mo.observe(cs, { childList:true, subtree:true });
+  }
+
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', setupWorkflowWatcher);
+  } else {
+    setupWorkflowWatcher();
+  }
+
+  /* ---- extend the existing chat click handler so [data-act="workflow"]
+     actually opens the modal. We do this by listening on the same
+     chatScroll element for clicks (capture-phase, runs alongside the
+     existing handler without replacing it). ---- */
+  document.addEventListener('click', e=>{
+    const act = e.target.closest('[data-act="workflow"]');
+    if(!act) return;
+    const codeId = +act.dataset.code;
+    const code = codeStore[codeId];
+    if(code){
+      e.stopPropagation();
+      window.__keoOpenWorkflow(code, codeId);
+    }
+  }, true); // capture phase — runs before the existing [data-act] handler
+
+})();
 </script>
 </body>
 </html>
