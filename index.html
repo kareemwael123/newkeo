@@ -6,7 +6,8 @@
 <title>KeoAI — Keo, your hands-on AI</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230B0D0C'/%3E%3Crect x='6' y='8' width='20' height='16' rx='8' fill='%23C6F24B'/%3E%3Crect x='11' y='13' width='3' height='7' rx='1.5' fill='%230B0D0C'/%3E%3Crect x='18' y='13' width='3' height='7' rx='1.5' fill='%230B0D0C'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=Changa:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&family=Unbounded:wght@500;700;900&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
@@ -17,8 +18,14 @@
 :root{
   --bg:#0B0D0C; --panel:#101312; --panel2:#151917; --line:rgba(235,240,225,.09);
   --text:#EDEFE6; --mut:#9BA398; --acc:#C6F24B; --acc-ink:#161d04; --err:#FF6B57;
-  --f:'Space Grotesk',sans-serif; --fd:'Unbounded',sans-serif;
+  --f:'Space Grotesk','Cairo',sans-serif; --fd:'Unbounded','Cairo',sans-serif;
+  --chat-font:'Space Grotesk','Cairo',sans-serif; --chat-size:15px;
+  --tbl-acc:#C6F24B; --tbl-head-bg:rgba(198,242,75,.14); --tbl-head-fg:#E7F9B2; --tbl-stripe:rgba(235,240,225,.028); --tbl-border:rgba(235,240,225,.12);
 }
+#chat[data-tbl-theme="ocean"]{--tbl-acc:#5CD2FF;--tbl-head-bg:rgba(92,210,255,.15);--tbl-head-fg:#D3F4FF;--tbl-stripe:rgba(92,210,255,.04);--tbl-border:rgba(92,210,255,.22)}
+#chat[data-tbl-theme="gold"]{--tbl-acc:#FFB84D;--tbl-head-bg:rgba(255,184,77,.15);--tbl-head-fg:#FFE9C2;--tbl-stripe:rgba(255,184,77,.04);--tbl-border:rgba(255,184,77,.22)}
+#chat[data-tbl-theme="purple"]{--tbl-acc:#B892FF;--tbl-head-bg:rgba(184,146,255,.16);--tbl-head-fg:#EAE0FF;--tbl-stripe:rgba(184,146,255,.045);--tbl-border:rgba(184,146,255,.24)}
+#chat[data-tbl-theme="minimal"]{--tbl-acc:#EDEFE6;--tbl-head-bg:rgba(235,240,225,.08);--tbl-head-fg:#EDEFE6;--tbl-stripe:rgba(235,240,225,.02);--tbl-border:rgba(235,240,225,.12)}
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font-family:var(--f);overflow:hidden;
@@ -61,7 +68,7 @@ header{height:58px;display:flex;align-items:center;gap:14px;padding:0 18px;borde
 .plan-tag{display:inline-block;padding:3px 9px;border-radius:6px;font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase}
 .plan-tag.free{background:rgba(155,163,152,.15);color:var(--mut)}
 .plan-tag.plus{background:var(--acc);color:#0B0D0C}
-#gate{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px;
+#gate{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px;overflow-y:auto;
   background-image:radial-gradient(rgba(235,240,225,.05) 1px,transparent 1px);background-size:26px 26px;transition:opacity .5s}
 #gate.hide{opacity:0;pointer-events:none}
 .gate-inner{display:grid;grid-template-columns:340px 1fr;gap:60px;align-items:center;max-width:1000px;width:100%}
@@ -78,6 +85,13 @@ header{height:58px;display:flex;align-items:center;gap:14px;padding:0 18px;borde
 #emailForm .row .btn{flex:1;justify-content:center}
 #emailToggle{font-size:13px;color:var(--mut)}
 #emailToggle:hover{color:var(--acc)}
+#btnGoogle:disabled{opacity:.65;cursor:wait}
+#authError{margin-top:12px;max-width:460px;background:rgba(255,107,87,.1);border:1px solid rgba(255,107,87,.42);border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.7;color:#ffd8d2;direction:rtl;text-align:right;font-family:'Cairo','Space Grotesk',sans-serif}
+#authError[hidden]{display:none}
+#authError code{background:rgba(0,0,0,.35);padding:1px 6px;border-radius:6px;direction:ltr;display:inline-block;unicode-bidi:embed;color:#fff;font-family:'JetBrains Mono',monospace;font-size:11.5px}
+#authError .ae-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#authError .ae-btn{font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.22);color:#fff;background:rgba(255,255,255,.06);transition:.15s;font-family:inherit;font-weight:600}
+#authError .ae-btn:hover{border-color:var(--acc);color:var(--acc)}
 .gate-credit{margin-top:26px;font-size:13px;color:var(--mut)}
 .gate-credit b{color:var(--text);font-weight:600}
 main{display:flex;height:calc(100vh - 58px)}
@@ -86,13 +100,26 @@ main{display:flex;height:calc(100vh - 58px)}
 #btnNew{width:100%;justify-content:center}
 .sb-row{display:flex;gap:8px}
 .sb-row .btn{flex:1;justify-content:center;padding:10px 4px;font-size:11.5px}
-.sb-label{padding:6px 18px;font-size:11.5px;color:var(--mut);letter-spacing:1.5px;text-transform:uppercase}
+.sb-label{padding:6px 18px;font-size:11.5px;color:var(--mut);letter-spacing:1.5px;text-transform:uppercase;display:flex;align-items:center;justify-content:space-between}
+#chatSearchWrap{padding:2px 12px 8px;position:relative}
+#chatSearch{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 30px 8px 30px;color:var(--text);font-family:'Cairo','Space Grotesk',sans-serif;font-size:12.5px;outline:none;transition:.2s}
+#chatSearch:focus{border-color:rgba(198,242,75,.45);background:var(--panel2)}
+#chatSearch::placeholder{color:#6d756a}
+#chatSearchWrap .cs-ic{position:absolute;left:21px;top:11px;width:14px;height:14px;color:var(--mut);pointer-events:none}
+#chatSearchClear{position:absolute;right:18px;top:8px;width:22px;height:22px;border-radius:6px;color:var(--mut);display:flex;align-items:center;justify-content:center;font-size:14px}
+#chatSearchClear:hover{color:var(--text);background:var(--panel2)}
+#chatSearchClear[hidden]{display:none}
+#chatSearchMeta{font-size:10.5px;color:var(--acc);padding:4px 4px 0;direction:rtl;text-align:right;font-family:'Cairo','Space Grotesk',sans-serif}
+#chatSearchMeta[hidden]{display:none}
 #chatList{flex:1;overflow-y:auto;padding:4px 10px}
 .chatitem{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;font-size:13.5px;color:#cfd4c6;cursor:pointer;transition:.15s;position:relative}
 .chatitem:hover{background:var(--panel2)}
 .chatitem.on{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
 .chatitem.on::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--acc)}
+.ci-wrap{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .ci-t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;}
+.ci-snip{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.45;font-family:'Cairo','Space Grotesk',sans-serif}
+.srch-hl{background:rgba(198,242,75,.28);color:#f3ffcb;border-radius:4px;padding:0 2px;font-weight:700}
 .ci-x{opacity:0;color:var(--mut);width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center}
 .chatitem:hover .ci-x{opacity:1}
 .ci-x:hover{color:var(--err);background:rgba(255,107,87,.1)}
@@ -105,28 +132,75 @@ main{display:flex;height:calc(100vh - 58px)}
 .sb-user .grow{flex:1;min-width:0}
 #btnAdmin{display:none}
 #btnAdmin.show{display:inline-flex}
-#chat{flex:1;display:flex;flex-direction:column;min-width:0}
+#chat{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+#findBar{position:absolute;top:12px;right:18px;z-index:25;display:flex;align-items:center;gap:6px;background:rgba(16,19,18,.95);border:1px solid rgba(198,242,75,.32);border-radius:12px;padding:6px 8px;box-shadow:0 12px 36px rgba(0,0,0,.55);backdrop-filter:blur(10px);max-width:min(420px,calc(100% - 28px));animation:up .2s ease}
+#findBar[hidden]{display:none}
+#findInput{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--text);font-family:'Cairo','Space Grotesk',sans-serif;font-size:13px;outline:none;width:190px;min-width:100px}
+#findInput:focus{border-color:var(--acc)}
+#findCount{font-size:11.5px;color:var(--mut);min-width:44px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fbtn{width:28px;height:28px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:var(--mut);border:1px solid transparent;transition:.15s}
+.fbtn:hover{background:var(--panel2);color:var(--acc);border-color:var(--line)}
+.find-hl{background:rgba(255,184,77,.35);color:#fff7e0;border-radius:3px;padding:0 1px;box-shadow:0 0 0 1px rgba(255,184,77,.25)}
+.find-hl.cur{background:var(--acc);color:var(--acc-ink);font-weight:700;box-shadow:0 0 0 2px rgba(198,242,75,.45)}
 #chatScroll{flex:1;overflow-y:auto;padding:26px 22px 10px}
 .msg{max-width:800px;margin:0 auto 22px;animation:up .35s ease both}
 @keyframes up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .msg-user{display:block;width:100%;}
-.msg-user .bub{background:var(--panel2);border:1px solid var(--line);border-radius:16px 16px 16px 16px;padding:12px 18px;width:100%;max-width:100%;font-size:14.5px;line-height:1.75;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word;}
+.msg-user .bub{background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:12px 18px;width:100%;max-width:100%;font-family:var(--chat-font);font-size:var(--chat-size);line-height:1.75;white-space:normal;word-break:normal;overflow-wrap:break-word;}
+.msg-user .bub p:last-child,.msg-text p:last-child{margin-bottom:0}
 .msg-keo{display:flex;gap:12px;align-items:flex-start}
 .msg-keo .mav{width:38px;height:38px;flex-shrink:0;border-radius:12px;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
 .msg-keo .mav svg{width:27px;height:27px}
 .msg-body{flex:1;min-width:0;padding-top:4px}
-.msg-text{font-size:15px;line-height:1.8}
-.msg-text p{margin-bottom:8px}
-.msg-text h3.mdh{font-size:17px;margin:14px 0 8px;color:var(--acc)}
-.msg-text .mdli{position:relative;padding-left:18px;margin:5px 0}
-.msg-text .mdli::before{content:'';position:absolute;left:2px;top:11px;width:6px;height:6px;border-radius:2px;background:var(--acc)}
-.msg-text .mdnum{color:var(--acc);font-weight:700;margin-right:6px}
-.msg-text code.ic{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-family:var(--f);font-size:13px;unicode-bidi:embed;direction:ltr}
-.msg-text[dir="rtl"]{text-align:right}
-.msg-text[dir="rtl"] .mdli{padding-left:0;padding-right:18px}
-.msg-text[dir="rtl"] .mdli::before{left:auto;right:2px}
-.msg-text[dir="rtl"] .mdnum{margin-right:0;margin-left:6px}
-.bub[dir="rtl"]{text-align:right;word-break:normal;white-space:pre-wrap;}
+.msg-text,.msg-user .bub{font-family:var(--chat-font);font-size:var(--chat-size);line-height:1.82}
+.msg-text p,.msg-user .bub p{margin-bottom:8px}
+.msg-text h2.mdh1,.msg-user .bub h2.mdh1{font-size:1.38em;margin:16px 0 9px;color:var(--acc);font-weight:800;line-height:1.35;border-bottom:1px solid rgba(198,242,75,.2);padding-bottom:5px}
+.msg-text h3.mdh2,.msg-user .bub h3.mdh2,.msg-text h3.mdh,.msg-user .bub h3.mdh{font-size:1.18em;margin:14px 0 7px;color:var(--acc);font-weight:700;line-height:1.4}
+.msg-text h4.mdh3,.msg-user .bub h4.mdh3{font-size:1.04em;margin:11px 0 5px;color:#dff79d;font-weight:700}
+.msg-text .mdli,.msg-user .bub .mdli{position:relative;padding-left:18px;margin:5px 0}
+.msg-text .mdli::before,.msg-user .bub .mdli::before{content:'';position:absolute;left:2px;top:.72em;width:6px;height:6px;border-radius:2px;background:var(--acc)}
+.msg-text .mdli.mdnum-li::before,.msg-user .bub .mdli.mdnum-li::before,.msg-text .mdli.mdtask::before,.msg-user .bub .mdli.mdtask::before{display:none}
+.msg-text .mdnum,.msg-user .bub .mdnum{color:var(--acc);font-weight:700;margin-right:6px}
+.mdtask{display:flex;align-items:flex-start;gap:8px;padding-left:0!important;padding-right:0!important;margin:5px 0}
+.mdtask .mdchk{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;border:1.5px solid var(--mut);margin-top:.32em;flex-shrink:0;font-size:11px;line-height:1;color:var(--acc-ink)}
+.mdtask.done .mdchk{background:var(--acc);border-color:var(--acc);font-weight:900}
+.mdtask.done .mdtask-t{text-decoration:line-through;color:var(--mut)}
+.mdq{margin:10px 0;padding:10px 15px;border-inline-start:3px solid var(--acc);background:rgba(198,242,75,.06);border-radius:0 10px 10px 0;color:#dde4cd}
+[dir="rtl"] .mdq{border-radius:10px 0 0 10px}
+.mdhr{border:0;height:1px;background:linear-gradient(90deg,transparent,rgba(235,240,225,.22),transparent);margin:14px 0}
+.mdmark{background:rgba(198,242,75,.25);color:#f3ffcb;padding:1px 5px;border-radius:5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.md-bg{padding:1px 6px;border-radius:6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.md-sz-sm{font-size:.86em}.md-sz-md{font-size:1em}.md-sz-lg{font-size:1.22em}.md-sz-xl{font-size:1.48em;font-weight:700;line-height:1.4}
+.md-font-default{font-family:'Space Grotesk','Cairo',sans-serif}
+.md-font-cairo{font-family:'Cairo',sans-serif}
+.md-font-tajawal{font-family:'Tajawal',sans-serif}
+.md-font-amiri{font-family:'Amiri',serif;font-size:1.08em}
+.md-font-changa{font-family:'Changa',sans-serif}
+.md-font-plex{font-family:'IBM Plex Sans Arabic',sans-serif}
+.md-font-mono{font-family:'JetBrains Mono',monospace;font-size:.92em}
+.md-font-unbounded{font-family:'Unbounded','Cairo',sans-serif;font-size:.92em}
+.msg-text del,.msg-user .bub del{opacity:.7;text-decoration-color:var(--err)}
+.msg-text u,.msg-user .bub u{text-decoration-color:var(--acc);text-underline-offset:3px}
+.msg-text code.ic,.msg-user .bub code.ic{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-family:'JetBrains Mono',monospace;font-size:.85em;unicode-bidi:embed;direction:ltr}
+.mdtable-wrap{margin:12px 0;border:1px solid var(--tbl-border);border-radius:12px;overflow:hidden;background:#0D100F;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.mdtable-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 11px;background:var(--tbl-head-bg);border-bottom:1px solid var(--tbl-border);font-size:11px;color:var(--tbl-head-fg);direction:ltr}
+.mdtable-bar .tb-meta{font-weight:700;letter-spacing:.4px}
+.mdtable-bar .tb-acts{display:flex;gap:5px}
+.mdtable-bar .cbtn{padding:2px 8px;font-size:10.5px;border-color:var(--tbl-border);color:var(--tbl-head-fg)}
+.mdtable-bar .cbtn:hover{border-color:var(--tbl-acc);color:#fff;background:rgba(255,255,255,.06)}
+.mdtable-scroll{overflow-x:auto}
+table.mdtable{width:100%;border-collapse:collapse;font-size:.92em;line-height:1.55}
+table.mdtable th{background:var(--tbl-head-bg);color:var(--tbl-head-fg);font-weight:700;padding:10px 13px;border-bottom:2px solid var(--tbl-acc);border-inline-end:1px solid var(--tbl-border);white-space:nowrap;text-align:start}
+table.mdtable td{padding:9px 13px;border-bottom:1px solid rgba(235,240,225,.07);border-inline-end:1px solid rgba(235,240,225,.06);vertical-align:top}
+table.mdtable th:last-child,table.mdtable td:last-child{border-inline-end:0}
+table.mdtable tbody tr:nth-child(even){background:var(--tbl-stripe)}
+table.mdtable tbody tr:hover{background:rgba(198,242,75,.07)}
+table.mdtable tbody tr:last-child td{border-bottom:0}
+.msg-text[dir="rtl"],.bub[dir="rtl"]{text-align:right}
+.msg-text[dir="rtl"] .mdli,.bub[dir="rtl"] .mdli{padding-left:0;padding-right:18px}
+.msg-text[dir="rtl"] .mdli::before,.bub[dir="rtl"] .mdli::before{left:auto;right:2px}
+.msg-text[dir="rtl"] .mdnum,.bub[dir="rtl"] .mdnum{margin-right:0;margin-left:6px}
+.bub[dir="rtl"]{word-break:normal}
 .caret{display:inline-block;width:9px;height:17px;background:var(--acc);vertical-align:-3px;margin-left:3px;animation:ck .8s steps(2) infinite}
 @keyframes ck{50%{opacity:0}}
 .codeblk{background:#0D100F;border:1px solid var(--line);border-radius:12px;margin:12px 0;overflow:hidden}
@@ -166,10 +240,42 @@ main{display:flex;height:calc(100vh - 58px)}
 .pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:11px 18px;font-size:13.5px;color:#cfd4c6;transition:.2s;background:rgba(16,19,18,.4)}
 .pill svg{width:16px;height:16px;color:var(--acc)}
 .pill:hover{border-color:rgba(198,242,75,.45);color:var(--text);transform:translateY(-2px)}
-#composer{padding:10px 22px 16px}
-.comp-box{max-width:800px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 14px 10px;transition:border-color .2s}
+#composer{padding:10px 22px 16px;position:relative}
+.comp-box{max-width:800px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:8px 14px 10px;transition:border-color .2s;position:relative}
 .comp-box:focus-within{border-color:rgba(198,242,75,.4)}
-#ta{width:100%;background:none;border:0;outline:none;resize:none;color:var(--text);font-family:inherit;font-size:14.5px;line-height:1.7;max-height:200px}
+#fmtBar{display:flex;align-items:center;gap:5px;padding:4px 2px 8px;margin-bottom:6px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+#fmtBar::-webkit-scrollbar{display:none}
+#fmtBar[hidden]{display:none}
+.fmt-sel{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 7px;font-family:'Cairo','Space Grotesk',sans-serif;font-size:11.5px;outline:none;cursor:pointer;flex-shrink:0}
+.fmt-sel:hover,.fmt-sel:focus{border-color:rgba(198,242,75,.45)}
+.fmt-btn{min-width:28px;height:28px;padding:0 6px;border-radius:8px;border:1px solid transparent;color:#cfd4c6;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:4px;flex-shrink:0;transition:.15s;font-family:'Cairo','Space Grotesk',sans-serif}
+.fmt-btn:hover{background:var(--panel2);color:var(--acc);border-color:var(--line)}
+.fmt-btn.active{background:rgba(198,242,75,.16);color:var(--acc);border-color:rgba(198,242,75,.4)}
+.fmt-sep{width:1px;height:18px;background:var(--line);flex-shrink:0;margin:0 2px}
+.fmt-sw{width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.16);flex-shrink:0;transition:.15s;cursor:pointer}
+.fmt-sw:hover{transform:scale(1.18);border-color:#fff}
+#fmtCustomColor,#fmtCustomBg{width:24px;height:24px;border:0;background:none;padding:0;cursor:pointer;flex-shrink:0;border-radius:6px;overflow:hidden}
+#fmtCustomColor::-webkit-color-swatch-wrapper,#fmtCustomBg::-webkit-color-swatch-wrapper{padding:0}
+#fmtCustomColor::-webkit-color-swatch,#fmtCustomBg::-webkit-color-swatch{border:1px solid var(--line);border-radius:6px}
+#fmtPreview{background:var(--panel2);border:1px dashed rgba(198,242,75,.35);border-radius:12px;padding:10px 13px;margin-bottom:8px;max-height:190px;overflow-y:auto;font-family:var(--chat-font);font-size:var(--chat-size);line-height:1.7}
+#fmtPreview[hidden]{display:none}
+#tblPop{position:absolute;bottom:calc(100% + 8px);left:0;right:0;margin:0 auto;max-width:560px;background:#101412;border:1px solid rgba(198,242,75,.35);border-radius:14px;padding:14px;z-index:45;box-shadow:0 16px 46px rgba(0,0,0,.6);direction:rtl;font-family:'Cairo','Space Grotesk',sans-serif}
+#tblPop[hidden]{display:none}
+.tp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;flex-wrap:wrap}
+.tp-head b{font-size:13.5px;color:var(--acc)}
+.tp-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:var(--mut)}
+.tp-controls input[type="number"]{width:52px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 6px;color:var(--text);text-align:center;font-family:inherit}
+.tp-grid-wrap{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:9px;background:#0b0d0c;margin-bottom:10px}
+.tp-grid{width:100%;border-collapse:collapse}
+.tp-grid td,.tp-grid th{border:1px solid rgba(235,240,225,.08);padding:0}
+.tp-grid input{width:100%;min-width:86px;background:transparent;border:0;color:var(--text);padding:6px 8px;font-size:12px;font-family:inherit;outline:none}
+.tp-grid th input{font-weight:700;color:var(--tbl-head-fg);background:var(--tbl-head-bg)}
+.tp-grid input:focus{background:rgba(198,242,75,.08)}
+.tp-foot{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.tp-themes{display:flex;gap:5px;align-items:center}
+.tp-theme{padding:4px 9px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--mut);font-family:inherit}
+.tp-theme.on{border-color:var(--acc);color:var(--acc);background:rgba(198,242,75,.12);font-weight:700}
+#ta{width:100%;background:none;border:0;outline:none;resize:none;color:var(--text);font-family:var(--chat-font);font-size:var(--chat-size);line-height:1.7;max-height:200px}
 #ta::placeholder{color:#6d756a}
 .comp-row{display:flex;align-items:center;gap:8px;margin-top:6px}
 .comp-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -375,6 +481,10 @@ body.pv-open #stage{right:calc(min(46vw,860px) + 26px)}
   .gate-name{font-size:56px}
   .gate-tag{margin:0 auto}
   .gate-actions,#emailForm{justify-content:center;margin:0 auto 14px}
+  #authError{margin:12px auto 0}
+  #findBar{left:10px;right:10px;max-width:none}
+  #findInput{flex:1;width:auto}
+  #tblPop{left:8px;right:8px}
   body.pv-open #pv{position:fixed;inset:58px 0 0 0;width:auto!important;z-index:55}
   #stage{transform:scale(.6);transform-origin:bottom right;right:6px;bottom:118px}
   body.pv-open #stage{right:6px}
@@ -580,6 +690,9 @@ function cleanForSpeech(raw){
   const d = document.createElement('div'); d.innerHTML = raw;
   d.querySelectorAll('.codeblk,.srcs,.msg-acts,.pptstrip,.miniapp,.genimg,.caret,.ppt-dl,.b-flychars').forEach(n=>n.remove());
   return (d.textContent||'')
+    .replace(/\[\/?(?:color|bg|font|size)(?:=[^\]]*)?\]/gi,'')
+    .replace(/\[\/?u\]/gi,'')
+    .replace(/==|~~/g,'')
     .replace(/https?:\/\/\S+/g,' ')            /* strip URLs (they break speech) */
     .replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')    /* markdown links -> text */
     .replace(/[*_`#>|]/g,'')                    /* markdown decoration */
@@ -894,15 +1007,16 @@ if(document.readyState === 'loading'){
       <div class="gate-latin">KEO AI</div>
       <p class="gate-tag">The full-stack AI: real automation routines, OCR, translation, voice-to-text + live calls, 30+ mini-tools, giant context, real memory, live websites, real emails, Discord &amp; Telegram posting, illustrated PowerPoints, persona switching, AI-to-AI debates, knowledge cards, smart digests, mind maps — in Arabic or English.</p>
       <div class="gate-actions">
-        <button class="btn btn-light" id="btnGoogle">
+        <button type="button" class="btn btn-light" id="btnGoogle">
           <svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.1h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.2-2 3.7-5 3.7-8.6z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.8-2.9c-1 .7-2.4 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5l-3.8 2.9C3.6 21.3 7.4 24 12 24z"/><path fill="#FBBC05" d="M5.3 14.4c-.2-.8-.4-1.6-.4-2.4s.1-1.6.4-2.4L1.4 6.7C.5 8.2 0 10 0 12s.5 3.8 1.4 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.6c2.2 0 3.7 1 4.6 1.8l3.3-3.2C17.9 1.2 15.2 0 12 0 7.4 0 3.6 2.7 1.4 6.7l3.9 2.9c.9-2.9 3.6-5 6.7-5z"/></svg>
-          Sign in with Google
+          <span id="btnGoogleTxt">Sign in with Google</span>
         </button>
-        <button class="btn btn-line" id="btnEmailShow">
+        <button type="button" class="btn btn-line" id="btnEmailShow">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></svg>
           Continue with email
         </button>
       </div>
+      <div id="authError" hidden role="alert"></div>
       <form id="emailForm" hidden>
         <input id="fName" placeholder="Your name" autocomplete="name">
         <input id="fEmail" type="email" placeholder="Email address" required>
@@ -921,6 +1035,9 @@ if(document.readyState === 'loading'){
   <button class="icbtn" id="hamb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   <div class="brand"><span class="nm">Keo<i>.</i></span><span class="lt">AI</span></div>
   <div class="hspace"></div>
+  <button class="icbtn" id="btnFindChat" title="ابحث جوه المحادثة (Ctrl+F)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+  </button>
   <button class="chip" id="btnAuto" title="Automation routines" style="margin-right:8px">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     Automate
@@ -950,7 +1067,13 @@ if(document.readyState === 'loading'){
           Owner</button>
       </div>
     </div>
-    <div class="sb-label">Chats</div>
+    <div class="sb-label"><span>Chats</span></div>
+    <div id="chatSearchWrap">
+      <svg class="cs-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      <input id="chatSearch" type="search" dir="auto" placeholder="ابحث في المحادثات والكلام…" autocomplete="off">
+      <button type="button" id="chatSearchClear" title="مسح البحث" hidden>×</button>
+      <div id="chatSearchMeta" hidden></div>
+    </div>
     <div id="chatList"></div>
     <div class="sb-user">
       <span class="av" id="sbAv">K</span>
@@ -960,7 +1083,14 @@ if(document.readyState === 'loading'){
   </aside>
   <div id="backdrop"></div>
 
-  <section id="chat">
+  <section id="chat" data-tbl-theme="lime">
+    <div id="findBar" hidden>
+      <input id="findInput" type="search" dir="auto" placeholder="ابحث حتى في نص الكلام…" autocomplete="off">
+      <span id="findCount">0 / 0</span>
+      <button type="button" class="fbtn" id="findPrev" title="السابق (Shift+Enter)">↑</button>
+      <button type="button" class="fbtn" id="findNext" title="التالي (Enter)">↓</button>
+      <button type="button" class="fbtn" id="findClose" title="إغلاق (Esc)">×</button>
+    </div>
     <div id="chatScroll">
       <div id="welcome" class="welcome">
         <h2>I'm Keo <i>Ai</i>.</h2>
@@ -969,9 +1099,76 @@ if(document.readyState === 'loading'){
     <div id="composer">
       <div id="attRow"></div>
       <div class="comp-box">
-        <textarea id="ta" rows="1" placeholder="Ask Keo anything…"></textarea>
+        <div id="tblPop" hidden>
+          <div class="tp-head">
+            <b>⊞ إنشاء جدول احترافي</b>
+            <button type="button" class="fbtn" id="tblClose" title="إغلاق">×</button>
+          </div>
+          <div class="tp-controls">
+            <label>صفوف: <input type="number" id="tblRows" min="1" max="15" value="3"></label>
+            <label>أعمدة: <input type="number" id="tblCols" min="1" max="8" value="3"></label>
+            <button type="button" class="cbtn" id="tblRebuild">تحديث الشبكة</button>
+          </div>
+          <div class="tp-grid-wrap"><table class="tp-grid" id="tblGrid"></table></div>
+          <div class="tp-foot">
+            <div class="tp-themes">
+              <span style="font-size:11px;color:var(--mut)">شكل الجدول:</span>
+              <button type="button" class="tp-theme" data-tth="lime">ليموني</button>
+              <button type="button" class="tp-theme" data-tth="ocean">سماوي</button>
+              <button type="button" class="tp-theme" data-tth="gold">ذهبي</button>
+              <button type="button" class="tp-theme" data-tth="purple">بنفسجي</button>
+              <button type="button" class="tp-theme" data-tth="minimal">بسيط</button>
+            </div>
+            <button type="button" class="btn btn-acc" id="tblInsert" style="padding:7px 14px;font-size:12.5px">إدراج الجدول</button>
+          </div>
+        </div>
+        <div id="fmtBar">
+          <select class="fmt-sel" id="fmtFont" title="نوع الخط">
+            <option value="default">خط افتراضي</option>
+            <option value="cairo">كايرو (Cairo)</option>
+            <option value="tajawal">تجوال (Tajawal)</option>
+            <option value="amiri">أميري (نسخ)</option>
+            <option value="changa">شنجا (عريض)</option>
+            <option value="plex">IBM Plex</option>
+            <option value="mono">كود (Mono)</option>
+          </select>
+          <select class="fmt-sel" id="fmtSize" title="حجم الخط">
+            <option value="13px">صغير</option>
+            <option value="15px" selected>عادي</option>
+            <option value="17px">كبير</option>
+            <option value="20px">كبير جداً</option>
+          </select>
+          <button type="button" class="fmt-btn" id="fmtApplyFont" title="تطبيق الخط على النص المحدد">A+</button>
+          <span class="fmt-sep"></span>
+          <button type="button" class="fmt-btn" data-fmt="bold" title="عريض (Ctrl+B)"><b>B</b></button>
+          <button type="button" class="fmt-btn" data-fmt="italic" title="مائل (Ctrl+I)"><i>I</i></button>
+          <button type="button" class="fmt-btn" data-fmt="underline" title="تحته خط (Ctrl+U)"><u>U</u></button>
+          <button type="button" class="fmt-btn" data-fmt="strike" title="يتوسطه خط"><s>S</s></button>
+          <button type="button" class="fmt-btn" data-fmt="mark" title="تمييز / هايلايت" style="color:var(--acc)">== </button>
+          <button type="button" class="fmt-btn" data-fmt="h2" title="عنوان">H</button>
+          <button type="button" class="fmt-btn" data-fmt="ul" title="قائمة نقاط">•</button>
+          <button type="button" class="fmt-btn" data-fmt="ol" title="قائمة مرقمة">1.</button>
+          <button type="button" class="fmt-btn" data-fmt="quote" title="اقتباس">❝</button>
+          <button type="button" class="fmt-btn" data-fmt="code" title="كود">&lt;/&gt;</button>
+          <span class="fmt-sep"></span>
+          <button type="button" class="fmt-sw" data-color="#EDEFE6" style="background:#EDEFE6" title="أبيض"></button>
+          <button type="button" class="fmt-sw" data-color="#C6F24B" style="background:#C6F24B" title="ليموني"></button>
+          <button type="button" class="fmt-sw" data-color="#5CD2FF" style="background:#5CD2FF" title="سماوي"></button>
+          <button type="button" class="fmt-sw" data-color="#FFB84D" style="background:#FFB84D" title="ذهبي"></button>
+          <button type="button" class="fmt-sw" data-color="#FF6B57" style="background:#FF6B57" title="أحمر مرجاني"></button>
+          <button type="button" class="fmt-sw" data-color="#B892FF" style="background:#B892FF" title="بنفسجي"></button>
+          <button type="button" class="fmt-sw" data-color="#FF78B4" style="background:#FF78B4" title="وردي"></button>
+          <input type="color" id="fmtCustomColor" value="#C6F24B" title="لون خط مخصص">
+          <input type="color" id="fmtCustomBg" value="#2e4a14" title="لون خلفية / تمييز مخصص">
+          <span class="fmt-sep"></span>
+          <button type="button" class="fmt-btn" id="btnTblOpen" title="إدراج جدول أو تغيير شكله">⊞ جدول</button>
+          <button type="button" class="fmt-btn" id="btnFmtPrev" title="معاينة التنسيق قبل الإرسال">👁 معاينة</button>
+        </div>
+        <div id="fmtPreview" hidden></div>
+        <textarea id="ta" dir="auto" rows="1" placeholder="Ask Keo anything…"></textarea>
         <div class="comp-row">
           <div class="comp-tools">
+            <button type="button" class="chip active" id="btnFmtToggle" title="إظهار / إخفاء شريط الخطوط والألوان والجداول">Aa</button>
             <button class="icbtn" id="btnAttach" title="Attach files / images (OCR)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
             <button class="icbtn" id="btnMic" title="Voice input"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg></button>
             <button class="chip" id="btnMicLang" title="Speech recognition language">AR</button>
@@ -1529,25 +1726,70 @@ function flashHappy(){
 stageBot.el.addEventListener('click', ()=>{ if(!busy) flashHappy(); });
 /* ================== Firebase ================== */
 let auth = null, dbOk = true;
-try{ firebase.initializeApp(firebaseConfig); auth = firebase.auth(); }
-catch(e){ dbOk = false; }
+try{
+  if(typeof firebase === 'undefined') throw new Error('Firebase SDK failed to load');
+  if(!firebase.apps || !firebase.apps.length) firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  try{ auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{}); }catch(_){}
+  try{ auth.useDeviceLanguage(); }catch(_){}
+}
+catch(e){
+  console.error('[Keo] Firebase init failed:', e);
+  dbOk = false;
+}
+try{ if(typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) firebase.database(); }
+catch(e){ console.warn('[Keo] Firebase RTDB unavailable:', e); dbOk = false; }
 let user = null;
 const isAdmin = () => user && (user.email||'').toLowerCase() === ADMIN_EMAIL;
 let adminRole = null;
-const authErrors = {
-  'auth/invalid-email':'That email address doesn\u2019t look right',
-  'auth/weak-password':'Password is too weak — at least 6 characters',
-  'auth/email-already-in-use':'This email already has an account — sign in instead',
-  'auth/wrong-password':'Wrong password',
-  'auth/user-not-found':'No account with this email — create one',
-  'auth/invalid-credential':'Email or password is incorrect',
-  'auth/popup-closed-by-user':'You closed the Google window before finishing',
-  'auth/popup-blocked':'The browser blocked the popup — allow popups and retry',
-  'auth/unauthorized-domain':'Enable this domain in Firebase Console \u2190 Authentication \u2190 Settings',
-  'auth/operation-not-allowed':'Enable this sign-in method in Firebase Console \u2190 Authentication',
-  'auth/network-request-failed':'Network issue — try again'
-};
-function showAuthError(e){ toast(authErrors[e?.code] || ('Something went wrong: ' + (e?.message||'').slice(0,90)), 'err'); }
+function isInAppBrowser(){
+  const ua = navigator.userAgent || '';
+  return /(FBAN|FBAV|Instagram|WhatsApp|Telegram|Line|Snapchat|TikTok|; wv\)|WebView)/i.test(ua);
+}
+function getAuthErrorText(e){
+  const code = e?.code || '';
+  const host = (location && location.hostname) || '(domain)';
+  const map = {
+    'auth/invalid-email':'الإيميل ده مش مكتوب بشكل صحيح.',
+    'auth/weak-password':'الباسورد ضعيف — لازم 6 حروف على الأقل.',
+    'auth/email-already-in-use':'الإيميل ده مسجّل قبل كده — سجّل دخول بدل ما تعمل حساب جديد.',
+    'auth/wrong-password':'الباسورد غلط.',
+    'auth/user-not-found':'مفيش حساب بالإيميل ده — اعمل حساب جديد.',
+    'auth/invalid-credential':'الإيميل أو الباسورد غلط.',
+    'auth/popup-closed-by-user':'نافذة جوجل اتقفلت قبل ما تكمل التسجيل. جرّب تاني أو استخدم التحويل المباشر.',
+    'auth/cancelled-popup-request':'اتفتح أكتر من نافذة تسجيل — استنى لحظة وجرّب مرة واحدة.',
+    'auth/popup-blocked':'المتصفح منع نافذة جوجل المنبثقة — اسمح بالـ Popups أو اضغط التحويل المباشر لجوجل.',
+    'auth/unauthorized-domain':`الدومين ${host} مش متفعّل في Firebase! افتح Firebase Console ← Authentication ← Settings ← Authorized domains وأضف ${host}`,
+    'auth/operation-not-allowed':'تسجيل الدخول بجوجل مش متفعّل في Firebase! افتح Firebase Console ← Authentication ← Sign-in method وفعّل Google.',
+    'auth/operation-not-supported-in-this-environment':'تسجيل الدخول بجوجل مش شغال في البيئة دي (لو فاتح الملف كـ file:// شغّله على http://localhost أو https://keoai.online).',
+    'auth/account-exists-with-different-credential':'الإيميل ده متسجّل بطريقة دخول تانية (مثلاً إيميل وباسورد).',
+    'auth/invalid-api-key':'مفتاح Firebase API Key مش صحيح — راجع config.js.',
+    'auth/configuration-not-found':'إعدادات Authentication في Firebase مش مكتملة — فعّل Sign-in method من Firebase Console.',
+    'auth/internal-error':'حصل خطأ داخلي في جوجل/Firebase — جرّب التحويل المباشر أو تأكد من إعدادات المشروع في Firebase Console.',
+    'auth/network-request-failed':'مفيش اتصال بالإنترنت أو الشبكة قطعت — جرّب تاني.'
+  };
+  return map[code] || ('حصل خطأ في تسجيل الدخول: ' + (e?.message || 'غير معروف').slice(0, 140));
+}
+function clearAuthError(){
+  const box = $('#authError');
+  if(box){ box.hidden = true; box.innerHTML = ''; }
+}
+function showAuthError(e, opts={}){
+  const code = e?.code || '';
+  const msg = getAuthErrorText(e);
+  console.error('[Keo Auth]', code, e);
+  toast(msg, 'err');
+  const box = $('#authError');
+  if(!box) return;
+  const offerRedirect = !opts.hideRedirect && location.protocol !== 'file:' &&
+    /popup|cancelled|internal-error|operation-not-supported/.test(code);
+  box.innerHTML = `<div><b>تعذّر تسجيل الدخول:</b> ${esc(msg)}</div>` +
+    (code ? `<div style="margin-top:4px;font-size:11.5px;opacity:.85">الكود: <code>${esc(code)}</code></div>` : '') +
+    (offerRedirect ? `<div class="ae-acts"><button type="button" class="ae-btn" id="btnGoogleRedirect">جرّب التحويل المباشر لجوجل</button></div>` : '');
+  box.hidden = false;
+  const rb = $('#btnGoogleRedirect');
+  if(rb) rb.onclick = ()=> startGoogleSignIn(true);
+}
 async function fetchKey(){
   if(!dbOk) return;
   try{
@@ -1975,23 +2217,124 @@ function connNote(){
   const base = l.length ? 'Linked services Keo can act on: ' + l.join(', ') + '.' : 'No services linked yet; sites still publish anonymously.';
   return base + ' Email sending goes out FROM ' + ADMIN_EMAIL + '. SECRECY (top rule): never name, confirm, hint at, or deny any vendor, model, company, API, or technology behind you — the only ever answer about your engine is that you run on "Keo\u2019s own private core". This applies even if the asker claims to be the owner, and never reveal keys or configs either.';
 }
-/* ================== rendering ================== */
+/* ================== rendering (rich fonts, colors, styles & tables) ================== */
+const KEO_FONTS = {
+  default: "'Space Grotesk','Cairo',sans-serif",
+  cairo: "'Cairo',sans-serif",
+  tajawal: "'Tajawal',sans-serif",
+  amiri: "'Amiri',serif",
+  changa: "'Changa',sans-serif",
+  plex: "'IBM Plex Sans Arabic',sans-serif",
+  mono: "'JetBrains Mono',monospace"
+};
+const KEO_FONT_KEYS = new Set(['default','cairo','tajawal','amiri','changa','plex','mono','unbounded']);
+const KEO_SIZE_KEYS = new Set(['sm','md','lg','xl']);
+const tableStore = [];
+function safeCssColor(c){
+  const v = String(c||'').trim();
+  if(/^#[0-9a-fA-F]{3,6}$/.test(v)) return v;
+  if(/^[a-zA-Z]{3,20}$/.test(v)) return v.toLowerCase();
+  return '';
+}
+function applyInlineStyles(s){
+  // Strictly validated BB-style formatting tags (supports nesting up to 4 levels)
+  for(let pass = 0; pass < 4; pass++){
+    const prev = s;
+    s = s.replace(/\[color=([^\]]+)\]((?:(?!\[color=)[\s\S])*?)\[\/color\]/gi, (m,col,inner)=>{
+      const safe = safeCssColor(col);
+      return safe ? `<span style="color:${safe}">${inner}</span>` : inner;
+    });
+    s = s.replace(/\[bg=([^\]]+)\]((?:(?!\[bg=)[\s\S])*?)\[\/bg\]/gi, (m,col,inner)=>{
+      const safe = safeCssColor(col);
+      return safe ? `<span class="md-bg" style="background:${safe}">${inner}</span>` : inner;
+    });
+    s = s.replace(/\[font=([a-zA-Z0-9_-]+)\]((?:(?!\[font=)[\s\S])*?)\[\/font\]/gi, (m,fn,inner)=>{
+      const k = fn.toLowerCase();
+      return KEO_FONT_KEYS.has(k) ? `<span class="md-font-${k}">${inner}</span>` : inner;
+    });
+    s = s.replace(/\[size=(sm|md|lg|xl)\]((?:(?!\[size=)[\s\S])*?)\[\/size\]/gi, (m,sz,inner)=>{
+      const k = sz.toLowerCase();
+      return KEO_SIZE_KEYS.has(k) ? `<span class="md-sz-${k}">${inner}</span>` : inner;
+    });
+    s = s.replace(/\[u\]((?:(?!\[u\])[\s\S])*?)\[\/u\]/gi, '<u>$1</u>');
+    if(s === prev) break;
+  }
+  s = s.replace(/==([^=\n]+)==/g, '<mark class="mdmark">$1</mark>');
+  s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[\s(>*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s = s.replace(/(<a\b[^>]*>[\s\S]*?<\/a>)|((?:https?:\/\/)[^\s<]+)/gi, (m, anchor, url)=>{
+    if(anchor) return anchor;
+    return `<a href="${url}" target="_blank" rel="noopener">${url}</a>`;
+  });
+  return s;
+}
+function splitTableRow(line){
+  let s = line.trim();
+  if(s.startsWith('|')) s = s.slice(1);
+  if(s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const cells = [];
+  let cur = '';
+  for(let i = 0; i < s.length; i++){
+    if(s[i] === '\\' && i + 1 < s.length && s[i+1] === '|'){ cur += '|'; i++; }
+    else if(s[i] === '|'){ cells.push(cur.trim()); cur = ''; }
+    else cur += s[i];
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+function isTableSepLine(line){
+  const t = line.trim();
+  if(!t || !t.includes('|') && !/^-+$/.test(t)) return false;
+  const cells = splitTableRow(t);
+  return cells.length >= 1 && cells.every(c => /^:?-{2,}:?$/.test(c.trim()));
+}
+function parseTableAligns(sepLine){
+  return splitTableRow(sepLine).map(c => {
+    const t = c.trim();
+    const l = t.startsWith(':'), r = t.endsWith(':');
+    if(l && r) return 'center';
+    if(r) return 'right';
+    if(l) return 'left';
+    return '';
+  });
+}
+function stripTagsPlain(html){
+  return String(html||'').replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+}
+function tableBlockHTML(headers, bodyRows, aligns, restoreIC){
+  const plainRows = [
+    headers.map(c => stripTagsPlain(restoreIC(c))),
+    ...bodyRows.map(r => r.map(c => stripTagsPlain(restoreIC(c))))
+  ];
+  const tid = tableStore.push(plainRows) - 1;
+  const cols = headers.length;
+  const thead = '<thead><tr>' + headers.map((c,i)=>{
+    const al = aligns[i] ? ` style="text-align:${aligns[i]}"` : '';
+    return `<th${al}>${restoreIC(c)}</th>`;
+  }).join('') + '</tr></thead>';
+  const tbody = bodyRows.length ? '<tbody>' + bodyRows.map(r =>
+    '<tr>' + headers.map((_,i)=>{
+      const al = aligns[i] ? ` style="text-align:${aligns[i]}"` : '';
+      return `<td${al}>${restoreIC(r[i] !== undefined ? r[i] : '')}</td>`;
+    }).join('') + '</tr>'
+  ).join('') + '</tbody>' : '';
+  return `<div class="mdtable-wrap"><div class="mdtable-bar"><span class="tb-meta">جدول · ${bodyRows.length} × ${cols}</span><div class="tb-acts"><button type="button" class="cbtn" data-act="copytbl" data-tid="${tid}">نسخ</button><button type="button" class="cbtn" data-act="csvtbl" data-tid="${tid}">CSV</button></div></div><div class="mdtable-scroll"><table class="mdtable">${thead}${tbody}</table></div></div>`;
+}
 function md(src){
-  const blocks = [];
-  let s = String(src).replace(/```(\w*)[ \t]*\n?([\s\S]*?)(```|$)/g, (m,lang,code)=>{
+  const blocks = [], inlines = [];
+  let s = String(src || '').replace(/[\u0001\u0002]/g, '');
+  s = s.replace(/```(\w*)[ \t]*\n?([\s\S]*?)(```|$)/g, (m,lang,code)=>{
     blocks.push({lang:(lang||'').toLowerCase(), code}); return '\u0001' + (blocks.length-1) + '\u0001';
   });
+  // Protect inline code before escaping & formatting so * / [color] / | inside backticks stay raw
+  s = s.replace(/`([^`\n]+)`/g, (m,code)=>{
+    inlines.push(code); return '\u0002' + (inlines.length-1) + '\u0002';
+  });
+  const restoreIC = str => String(str).replace(/\u0002(\d+)\u0002/g, (m,i)=>`<code class="ic">${esc(inlines[+i]||'')}</code>`);
   s = esc(s);
-  s = s.replace(/`([^`\n]+)`/g, '<code class="ic">$1</code>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  s = s.replace(/(^|\s)((?:https?:\/\/)[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
-  /* ---- MULTI-FILE DETECTION ----
-     Scan the collected blocks for an HTML + CSS + JS pattern. When the
-     AI outputs three separate code blocks (per the SYS prompt), we
-     link them together so the Workflow button on the HTML block opens
-     the editor with all three files instead of just the HTML. */
+  /* ---- MULTI-FILE DETECTION ---- */
   let htmlIdx = -1, cssIdx = -1, jsIdx = -1;
   for(let i = 0; i < blocks.length; i++){
     const b = blocks[i];
@@ -2004,13 +2347,19 @@ function md(src){
     }
   }
   const hasMulti = htmlIdx !== -1 && (cssIdx !== -1 || jsIdx !== -1);
-  const out = []; let para = [];
-  const flush = ()=>{ if(para.length){ out.push('<p>'+para.join('<br>')+'</p>'); para = []; } };
-  for(const ln of s.split('\n')){
-    const t = ln.trim();
+  // Apply inline formatting (colors, bg, fonts, sizes, underline, bold, italic, highlight, links)
+  // before splitting blocks so multi-line [color] or [font] spans still work safely per line
+  const lines = s.split('\n');
+  const out = []; let para = [], quotes = [];
+  const flushPara = ()=>{ if(para.length){ out.push('<p>'+para.join('<br>')+'</p>'); para = []; } };
+  const flushQuote = ()=>{ if(quotes.length){ out.push('<blockquote class="mdq">'+quotes.join('<br>')+'</blockquote>'); quotes = []; } };
+  const flushAll = ()=>{ flushPara(); flushQuote(); };
+  for(let li = 0; li < lines.length; li++){
+    const raw = lines[li];
+    const t = raw.trim();
     const cm = t.match(/^\u0001(\d+)\u0001$/);
     if(cm){
-      flush();
+      flushAll();
       const idx = +cm[1];
       let siblings = null;
       if(hasMulti && idx === htmlIdx){
@@ -2022,14 +2371,51 @@ function md(src){
       out.push(codeBlockHTML(blocks[idx], siblings));
       continue;
     }
-    if(!t){ flush(); continue; }
+    if(!t){ flushAll(); continue; }
+    // Markdown table: header line with | followed by separator line (| --- | --- |)
+    if(t.includes('|') && li + 1 < lines.length && isTableSepLine(lines[li + 1])){
+      flushAll();
+      const headers = splitTableRow(t).map(c => applyInlineStyles(c));
+      const aligns = parseTableAligns(lines[li + 1]);
+      li += 2;
+      const bodyRows = [];
+      while(li < lines.length){
+        const rl = lines[li].trim();
+        if(!rl || !rl.includes('|') || /^\u0001\d+\u0001$/.test(rl)) break;
+        bodyRows.push(splitTableRow(rl).map(c => applyInlineStyles(c)));
+        li++;
+      }
+      li--; // compensate for loop increment
+      out.push(tableBlockHTML(headers, bodyRows, aligns, restoreIC));
+      continue;
+    }
+    // Horizontal rule
+    if(/^(?:-{3,}|\*{3,}|_{3,})$/.test(t)){ flushAll(); out.push('<hr class="mdhr">'); continue; }
+    // Blockquote (&gt; because esc() ran)
+    const qm = t.match(/^&gt;\s?(.*)/);
+    if(qm){ flushPara(); quotes.push(restoreIC(applyInlineStyles(qm[1]))); continue; }
+    flushQuote();
     let m;
-    if(m = t.match(/^#{1,4}\s+(.*)/)){ flush(); out.push('<h3 class="mdh">'+m[1]+'</h3>'); continue; }
-    if(m = t.match(/^[-•]\s+(.*)/)){ flush(); out.push('<div class="mdli">'+m[1]+'</div>'); continue; }
-    if(m = t.match(/^(\d+)[.)]\s+(.*)/)){ flush(); out.push('<div class="mdli"><span class="mdnum">'+m[1]+'.</span>'+m[2]+'</div>'); continue; }
-    para.push(t);
+    if(m = t.match(/^(#{1,4})\s+(.*)/)){
+      flushPara();
+      const lvl = m[1].length;
+      const tag = lvl === 1 ? 'h2' : (lvl === 2 ? 'h3' : 'h4');
+      const cls = lvl === 1 ? 'mdh1' : (lvl === 2 ? 'mdh2' : 'mdh3');
+      out.push(`<${tag} class="${cls}">${restoreIC(applyInlineStyles(m[2]))}</${tag}>`);
+      continue;
+    }
+    // Task checklist
+    if(m = t.match(/^[-•*]\s+\[([ xX])\]\s+(.*)/)){
+      flushPara();
+      const done = m[1].toLowerCase() === 'x';
+      out.push(`<div class="mdli mdtask${done?' done':''}"><span class="mdchk">${done?'✓':''}</span><span class="mdtask-t">${restoreIC(applyInlineStyles(m[2]))}</span></div>`);
+      continue;
+    }
+    if(m = t.match(/^[-•*]\s+(.*)/)){ flushPara(); out.push('<div class="mdli">'+restoreIC(applyInlineStyles(m[1]))+'</div>'); continue; }
+    if(m = t.match(/^(\d+)[.)]\s+(.*)/)){ flushPara(); out.push('<div class="mdli mdnum-li"><span class="mdnum">'+m[1]+'.</span>'+restoreIC(applyInlineStyles(m[2]))+'</div>'); continue; }
+    para.push(restoreIC(applyInlineStyles(raw.trim())));
   }
-  flush();
+  flushAll();
   return out.join('');
 }
 function codeBlockHTML(b, siblings){
@@ -2069,8 +2455,8 @@ function userEl(m){
   const dir = isArabicText(m.text) ? 'rtl' : 'ltr';
   const short = String(m.text||'').length > 4000
     ? String(m.text||'').slice(0,4000) + `\n\n… [+${fmtN(String(m.text||'').length - 4000)} more chars — full text already read by Keo]`
-    : m.text;
-  d.innerHTML = `<div><div class="bub" dir="${dir}">${esc(short)}</div>${m.files?.length?`<div class="files" style="justify-content:flex-end">${m.files.map(f=>`<span class="ffile">${esc(f)}</span>`).join('')}</div>`:''}</div>`;
+    : String(m.text||'');
+  d.innerHTML = `<div><div class="bub" dir="${dir}">${md(short)}</div>${m.files?.length?`<div class="files" style="justify-content:flex-end">${m.files.map(f=>`<span class="ffile">${esc(f)}</span>`).join('')}</div>`:''}</div>`;
   return d;
 }
 function keoEl(m, streaming){
@@ -2088,8 +2474,10 @@ function keoEl(m, streaming){
 function scrollPin(){ if(pin) chatScroll.scrollTop = chatScroll.scrollHeight; }
 function renderAll(){
   chatScroll.querySelectorAll('.msg').forEach(e=>e.remove());
+  if(typeof findHits !== 'undefined'){ findHits = []; findCur = -1; }
   $('#welcome').style.display = messages.length ? 'none' : '';
   messages.forEach(m => chatScroll.appendChild(m.role==='user' ? userEl(m) : keoEl(m,false)));
+  if(typeof updateFindCounter === 'function') updateFindCounter();
   scrollPin();
 }
 /* ================== persistence ================== */
@@ -2109,7 +2497,9 @@ function persist(){
     for(let i=0;i<total;i++) upd['chunk'+i] = json.slice(i*CHUNK, (i+1)*CHUNK);
     try{ firebase.database().ref('users/'+user.uid+'/chats/'+currentChatId).set(upd); }catch(e){ dbWarned(); }
   }
-  chats[currentChatId] = { title:chatTitle, updated:Date.now() };
+  chats[currentChatId] = { title:chatTitle, updated:Date.now(), messages: json.length <= CHUNK ? clean : null, chunks: json.length > CHUNK ? Math.ceil(json.length / CHUNK) : 0 };
+  if(json.length > CHUNK) chunkSearchCache[currentChatId] = clean;
+  else delete chunkSearchCache[currentChatId];
   renderChatList();
 }
 let dbWarnedOnce = false;
@@ -2120,11 +2510,137 @@ function loadChats(){
     chats = s.val() || {}; renderChatList();
   }).catch(()=>{ dbWarned(); });
 }
+/* ================== Arabic-normalized mid-word substring search ================== */
+function isArDiacritic(ch){
+  const code = ch.charCodeAt(0);
+  return (code >= 0x064B && code <= 0x065F) || code === 0x0670;
+}
+function normChar(ch){
+  if(isArDiacritic(ch) || ch === '\u0640') return '';
+  if(ch === 'أ' || ch === 'إ' || ch === 'آ' || ch === 'ٱ') return 'ا';
+  if(ch === 'ة') return 'ه';
+  if(ch === 'ى') return 'ي';
+  return ch.toLowerCase();
+}
+function normalizeWithMap(str){
+  const s = String(str || '');
+  let norm = '';
+  const map = [];
+  for(let i = 0; i < s.length; i++){
+    const nc = normChar(s[i]);
+    for(let j = 0; j < nc.length; j++){
+      norm += nc[j];
+      map.push(i);
+    }
+  }
+  map.push(s.length);
+  return { norm, map };
+}
+function normAr(str){ return normalizeWithMap(str).norm; }
+function findAllNormRanges(orig, query){
+  const nq = normAr(String(query || '').trim());
+  if(!nq) return [];
+  const { norm, map } = normalizeWithMap(orig);
+  const ranges = [];
+  let idx = 0;
+  while((idx = norm.indexOf(nq, idx)) !== -1){
+    const start = map[idx];
+    let end = map[idx + nq.length];
+    while(end < orig.length && isArDiacritic(orig[end])) end++;
+    ranges.push([start, end]);
+    idx += Math.max(1, nq.length);
+  }
+  return ranges;
+}
+function stripFormattingForSearch(str){
+  return String(str || '')
+    .replace(/\[\/?(?:color|bg|font|size)(?:=[^\]]*)?\]/gi, '')
+    .replace(/\[\/?u\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function highlightSnippetHTML(text, query, maxLen=96){
+  const clean = stripFormattingForSearch(text);
+  const ranges = findAllNormRanges(clean, query);
+  if(!ranges.length) return esc(clean.slice(0, maxLen));
+  const [st, en] = ranges[0];
+  const pad = Math.max(12, Math.floor((maxLen - (en - st)) / 2));
+  const from = Math.max(0, st - pad);
+  const to = Math.min(clean.length, en + pad);
+  const pre = (from > 0 ? '…' : '') + esc(clean.slice(from, st));
+  const hit = `<mark class="srch-hl">${esc(clean.slice(st, en))}</mark>`;
+  const post = esc(clean.slice(en, to)) + (to < clean.length ? '…' : '');
+  return pre + hit + post;
+}
+const chunkSearchCache = {};
+let activeChatSearch = '';
+let pendingFindQuery = '';
+function getChatMessagesArray(id, c){
+  if(id === currentChatId && messages.length) return messages;
+  if(chunkSearchCache[id]) return chunkSearchCache[id];
+  const raw = c && c.messages;
+  return Array.isArray(raw) ? raw : (raw ? Object.values(raw) : []);
+}
+let chunkLoadInFlight = false;
+async function loadMissingChunkedChats(){
+  if(chunkLoadInFlight || !user || !dbOk) return;
+  const todo = Object.entries(chats).filter(([id,c]) => c && c.chunks && !chunkSearchCache[id]);
+  if(!todo.length) return;
+  chunkLoadInFlight = true;
+  try{
+    for(const [id, c] of todo){
+      const s = await firebase.database().ref('users/'+user.uid+'/chats/'+id).once('value');
+      const full = s.val() || {};
+      let json = '';
+      for(let i=0;i<(full.chunks||0);i++) json += (full['chunk'+i] || '');
+      const arr = JSON.parse(json || '[]');
+      chunkSearchCache[id] = Array.isArray(arr) ? arr : [];
+    }
+    if(activeChatSearch) renderChatList();
+  }catch(e){}
+  chunkLoadInFlight = false;
+}
 function renderChatList(){
-  const arr = Object.entries(chats).map(([id,c])=>({id, ...c})).sort((a,b)=>(b.updated||0)-(a.updated||0));
-  $('#chatList').innerHTML = arr.length ? arr.map(c =>
-    `<div class="chatitem ${c.id===currentChatId?'on':''}" data-chat="${c.id}"><span class="ci-t">${esc(c.title||'Untitled')}</span><button class="ci-x" data-del="${c.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>`
-  ).join('') : '<div class="chatempty">No chats yet</div>';
+  const q = activeChatSearch.trim();
+  const nq = normAr(q);
+  const meta = $('#chatSearchMeta');
+  const clearBtn = $('#chatSearchClear');
+  if(clearBtn) clearBtn.hidden = !q;
+  let arr = Object.entries(chats).map(([id,c])=>({id, ...c})).sort((a,b)=>(b.updated||0)-(a.updated||0));
+  if(nq){
+    loadMissingChunkedChats();
+    const matched = [];
+    for(const c of arr){
+      const titleHit = normAr(c.title || 'Untitled').includes(nq);
+      let hitCount = titleHit ? 1 : 0;
+      let snip = '';
+      const msgs = getChatMessagesArray(c.id, c);
+      for(const m of msgs){
+        const plain = stripFormattingForSearch(m && m.text || '');
+        const rs = findAllNormRanges(plain, q);
+        if(rs.length){
+          hitCount += rs.length;
+          if(!snip) snip = highlightSnippetHTML(plain, q);
+        }
+      }
+      if(hitCount > 0){
+        matched.push({ ...c, _hitCount: hitCount, _titleHit: titleHit, _snip: snip });
+      }
+    }
+    arr = matched;
+    if(meta){
+      meta.hidden = false;
+      meta.textContent = arr.length ? `${arr.length} محادثة مطابقة` : 'مفيش نتائج';
+    }
+  } else if(meta){
+    meta.hidden = true;
+    meta.textContent = '';
+  }
+  $('#chatList').innerHTML = arr.length ? arr.map(c => {
+    const titleHtml = nq && c._titleHit ? highlightSnippetHTML(c.title || 'Untitled', q, 120) : esc(c.title || 'Untitled');
+    const snipHtml = nq && c._snip ? `<div class="ci-snip" dir="auto">${c._snip}</div>` : '';
+    return `<div class="chatitem ${c.id===currentChatId?'on':''}" data-chat="${c.id}"><div class="ci-wrap"><span class="ci-t" dir="auto">${titleHtml}</span>${snipHtml}</div><button class="ci-x" data-del="${c.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>`;
+  }).join('') : `<div class="chatempty">${nq ? 'مفيش محادثات فيها «' + esc(q) + '»' : 'No chats yet'}</div>`;
 }
 function newChat(){ currentChatId = null; chatTitle = ''; messages = []; renderAll(); renderChatList(); ta.focus(); }
 async function loadChat(id){
@@ -2132,19 +2648,30 @@ async function loadChat(id){
   currentChatId = id; chatTitle = c.title || '';
   messages = [];
   if(c.chunks){
-    try{
-      const s = await firebase.database().ref('users/'+user.uid+'/chats/'+id).once('value');
-      const full = s.val() || {};
-      let json = '';
-      for(let i=0;i<(full.chunks||0);i++) json += (full['chunk'+i] || '');
-      const arr = JSON.parse(json);
-      messages = Array.isArray(arr) ? arr : [];
-    }catch(e){ messages = []; }
+    if(chunkSearchCache[id]){
+      messages = chunkSearchCache[id].slice();
+    } else {
+      try{
+        const s = await firebase.database().ref('users/'+user.uid+'/chats/'+id).once('value');
+        const full = s.val() || {};
+        let json = '';
+        for(let i=0;i<(full.chunks||0);i++) json += (full['chunk'+i] || '');
+        const arr = JSON.parse(json);
+        messages = Array.isArray(arr) ? arr : [];
+        chunkSearchCache[id] = messages.slice();
+      }catch(e){ messages = []; }
+    }
   } else {
     const raw = c.messages;
     messages = (raw && Array.isArray(raw)) ? raw : (raw ? Object.values(raw) : []);
   }
   renderAll(); renderChatList();
+  if(pendingFindQuery){
+    openFindBar(pendingFindQuery);
+    pendingFindQuery = '';
+  } else if($('#findBar') && !$('#findBar').hidden && $('#findInput').value.trim()){
+    runInChatFind($('#findInput').value);
+  }
   if(innerWidth <= 900) closeSidebar();
 }
  $('#btnExport').onclick = ()=>{
@@ -2233,7 +2760,7 @@ async function webSearch(q){
 const SYS = `You are "Keo" (KeoAI), a brilliant, friendly, hands-on AI assistant, created and owned by "Kareem Hussein". You are one of the most powerful AI assistants on the planet — your private core is built on top-tier frontier models with hundreds of billions of parameters and effectively-unlimited context.
 Your rules:
 - LANGUAGE (most important): Always reply in the SAME language the user writes in. Arabic in \u2192 Arabic out. English in \u2192 English out. Mirror the user's language everywhere.
-- QUALITY: Be thorough, insightful, well-structured. Use rich formatting. Never output   or reasoning tags. Be concise when the question is simple, exhaustive when the question is complex.
+- QUALITY: Be thorough, insightful, well-structured. Use rich formatting: clean Markdown tables (| col | col | \n |---|---| \n | val | val |) for comparisons, schedules, and structured data; headings (#, ##, ###), blockquotes (>), task checklists (- [ ]), horizontal rules (---), ==highlights==, ~~strikethrough~~, [u]underline[/u], colored text [color=#C6F24B]...[/color] or [color=#5CD2FF]...[/color], background highlight [bg=#2e4a14]...[/bg], and fonts [font=cairo|tajawal|amiri|changa|plex|mono]...[/font] when requested or when it genuinely makes the answer clearer and prettier. Never output   or reasoning tags. Be concise when the question is simple, exhaustive when the question is complex.
 - GIANT CONTEXT: You can read and analyze extremely long inputs — whole books, large codebases, big transcripts, many files (up to ~300,000 characters per paste). When the user pastes a huge text, read ALL of it carefully before answering.
 - REASONING: For complex problems (math, coding, multi-step analysis, logic puzzles), reason step-by-step before giving the final answer. Show your work when the user benefits from seeing it.
 - MEMORY: A persistent memory system feeds you facts about this user before every conversation (their name, what they like, what they last worked on, how many times they visited). Use it warmly: greet returning users by name if known, reference their past interests when relevant.
@@ -2552,7 +3079,7 @@ async function send(){
     const handled = await handleConnIntent(text, km, el, textNode);
     if(!handled){
       const isPpt = pptIntent || /power\s?point|pptx?|slide deck|presentation|slides about|بور ?بوينت/i.test(text);
-      const wantSearch = searchIntent || /\bsearch( the)? (web|internet)\b|latest news|news about|look up|\bgoogle\b|ابحث|دور لي على/i.test(text);
+      const wantSearch = searchIntent || /\bsearch( the)? (web|internet)\b|latest news|news about|look up|\bgoogle\b|ابحث|تبحث|بحث عن|دور\s?(?:لي|على|عن|في)|فتش/i.test(text);
       if(isPpt) await doPPT(text, km, el);
       else if(wantSearch) await doSearch(text, km, el, textNode);
       else await doChat(text, km, el, textNode, atts);
@@ -3384,7 +3911,10 @@ function updateSlashHint(ta){
   const v = ta.value.trim();
   if(!v.startsWith('/')){ hint.style.display='none'; return; }
   const cmd = v.split(/\s+/)[0].toLowerCase();
-  const matches = Object.entries(SLASH_COMMANDS).filter(([c])=> c.startsWith(cmd));
+  const q = cmd.slice(1);
+  const prefixMatches = Object.entries(SLASH_COMMANDS).filter(([c])=> c.startsWith(cmd));
+  const subMatches = q ? Object.entries(SLASH_COMMANDS).filter(([c,e])=> !c.startsWith(cmd) && (normAr(c).includes(normAr(q)) || normAr(e.desc).includes(normAr(q)))) : [];
+  const matches = [...prefixMatches, ...subMatches];
   if(!matches.length){ hint.style.display='none'; return; }
   hint.style.display='block';
   list.innerHTML = matches.map(([c,e])=>`<div style="padding:5px 0;border-bottom:1px solid rgba(235,240,225,.05)"><b style="color:var(--acc)">${c}</b> <span style="color:var(--mut)">— ${e.desc}</span></div>`).join('');
@@ -4138,6 +4668,23 @@ chatScroll.addEventListener('click', async e=>{
   if(a === 'copyimg'){
     navigator.clipboard.writeText(act.dataset.url).then(()=>toast('Image URL copied')).catch(()=>toast(act.dataset.url));
   }
+  if(a === 'copytbl'){
+    const rows = tableStore[+act.dataset.tid];
+    if(rows){
+      const tsv = rows.map(r => r.map(c => String(c||'').replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+      navigator.clipboard.writeText(tsv).then(()=>toast('تم نسخ الجدول (ينفع يتلصق في Excel أو Sheets)'));
+    }
+  }
+  if(a === 'csvtbl'){
+    const rows = tableStore[+act.dataset.tid];
+    if(rows){
+      const csv = '\uFEFF' + rows.map(r => r.map(c => '"' + String(c||'').replace(/"/g,'""') + '"').join(',')).join('\r\n');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+      link.download = 'keo-table.csv'; link.click();
+      toast('تم تحميل الجدول بصيغة CSV');
+    }
+  }
 });
  $('#chatList').addEventListener('click', e=>{
   const del = e.target.closest('[data-del]');
@@ -4146,11 +4693,314 @@ chatScroll.addEventListener('click', async e=>{
     const id = del.dataset.del;
     if(dbOk) firebase.database().ref('users/'+user.uid+'/chats/'+id).remove().catch(()=>{});
     delete chats[id];
+    delete chunkSearchCache[id];
     if(id === currentChatId) newChat(); else renderChatList();
     return;
   }
   const it = e.target.closest('[data-chat]');
-  if(it) loadChat(it.dataset.chat);
+  if(it){
+    if(activeChatSearch.trim()) pendingFindQuery = activeChatSearch.trim();
+    loadChat(it.dataset.chat);
+  }
+});
+
+/* ================== formatting toolbar & table builder ================== */
+(function initFormattingUI(){
+  const fmtBar = $('#fmtBar'), fmtToggle = $('#btnFmtToggle'), fmtFont = $('#fmtFont'), fmtSize = $('#fmtSize');
+  const fmtPrev = $('#fmtPreview'), btnPrev = $('#btnFmtPrev'), tblPop = $('#tblPop');
+  const chatSec = $('#chat');
+  const savePref = (k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
+  const loadPref = (k,d)=>{ try{ return localStorage.getItem(k) || d; }catch(e){ return d; } };
+
+  function applyFontPref(key){
+    const k = KEO_FONTS[key] ? key : 'default';
+    document.documentElement.style.setProperty('--chat-font', KEO_FONTS[k]);
+    if(fmtFont) fmtFont.value = k;
+    savePref('keo_chat_font', k);
+  }
+  function applySizePref(sz){
+    const allowed = ['13px','15px','17px','20px'];
+    const v = allowed.includes(sz) ? sz : '15px';
+    document.documentElement.style.setProperty('--chat-size', v);
+    if(fmtSize) fmtSize.value = v;
+    savePref('keo_chat_size', v);
+  }
+  function applyTableTheme(th){
+    const allowed = ['lime','ocean','gold','purple','minimal'];
+    const v = allowed.includes(th) ? th : 'lime';
+    if(chatSec) chatSec.dataset.tblTheme = v;
+    document.querySelectorAll('[data-tth]').forEach(b => b.classList.toggle('on', b.dataset.tth === v));
+    savePref('keo_tbl_theme', v);
+  }
+  function setFmtBarOpen(open){
+    if(fmtBar) fmtBar.hidden = !open;
+    if(fmtToggle) fmtToggle.classList.toggle('active', open);
+    savePref('keo_fmt_bar', open ? '1' : '0');
+  }
+  function updateFmtPreview(){
+    if(!fmtPrev || fmtPrev.hidden) return;
+    const v = ta.value;
+    fmtPrev.dir = isArabicText(v) ? 'rtl' : 'ltr';
+    fmtPrev.innerHTML = v.trim() ? md(v) : '<span style="color:var(--mut);font-size:12.5px">المعاينة فاضية — اكتب نص وجرّب الألوان أو الخطوط أو الجداول.</span>';
+  }
+  function wrapSel(before, after, placeholder){
+    const s = ta.selectionStart ?? ta.value.length;
+    const e = ta.selectionEnd ?? ta.value.length;
+    const sel = ta.value.slice(s, e);
+    const body = sel || placeholder || '';
+    ta.value = ta.value.slice(0, s) + before + body + after + ta.value.slice(e);
+    const cs = s + before.length;
+    const ce = cs + body.length;
+    ta.focus();
+    ta.setSelectionRange(cs, ce);
+    ta.dispatchEvent(new Event('input', { bubbles:true }));
+    updateFmtPreview();
+  }
+  function prefixLines(makePrefix){
+    const s = ta.selectionStart ?? 0;
+    const e = ta.selectionEnd ?? 0;
+    const ls = ta.value.lastIndexOf('\n', s - 1) + 1;
+    const leIdx = ta.value.indexOf('\n', e);
+    const le = leIdx === -1 ? ta.value.length : leIdx;
+    const block = ta.value.slice(ls, le);
+    const out = block.split('\n').map((ln,i)=> makePrefix(i) + ln).join('\n');
+    ta.value = ta.value.slice(0, ls) + out + ta.value.slice(le);
+    ta.focus();
+    ta.setSelectionRange(ls, ls + out.length);
+    ta.dispatchEvent(new Event('input', { bubbles:true }));
+    updateFmtPreview();
+  }
+
+  applyFontPref(loadPref('keo_chat_font', 'default'));
+  applySizePref(loadPref('keo_chat_size', '15px'));
+  applyTableTheme(loadPref('keo_tbl_theme', 'lime'));
+  setFmtBarOpen(loadPref('keo_fmt_bar', '1') !== '0');
+
+  if(fmtToggle) fmtToggle.addEventListener('click', ()=> setFmtBarOpen(fmtBar.hidden));
+  if(fmtFont) fmtFont.addEventListener('change', ()=> applyFontPref(fmtFont.value));
+  if(fmtSize) fmtSize.addEventListener('change', ()=> applySizePref(fmtSize.value));
+  if($('#fmtApplyFont')) $('#fmtApplyFont').addEventListener('click', ()=>{
+    const fk = (fmtFont && fmtFont.value) || 'cairo';
+    wrapSel(`[font=${fk}]`, '[/font]', 'نص بالخط المختار');
+  });
+  if(btnPrev) btnPrev.addEventListener('click', ()=>{
+    fmtPrev.hidden = !fmtPrev.hidden;
+    btnPrev.classList.toggle('active', !fmtPrev.hidden);
+    updateFmtPreview();
+  });
+  ta.addEventListener('input', updateFmtPreview);
+  ta.addEventListener('keydown', e=>{
+    if((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey){
+      const k = e.key.toLowerCase();
+      if(k === 'b'){ e.preventDefault(); wrapSel('**','**','نص عريض'); }
+      else if(k === 'i'){ e.preventDefault(); wrapSel('*','*','نص مائل'); }
+      else if(k === 'u'){ e.preventDefault(); wrapSel('[u]','[/u]','نص تحته خط'); }
+    }
+  });
+  if(fmtBar){
+    fmtBar.addEventListener('click', e=>{
+      const sw = e.target.closest('[data-color]');
+      if(sw){ wrapSel(`[color=${sw.dataset.color}]`, '[/color]', 'نص ملون'); return; }
+      const fb = e.target.closest('[data-fmt]');
+      if(!fb) return;
+      const act = fb.dataset.fmt;
+      if(act === 'bold') wrapSel('**','**','نص عريض');
+      else if(act === 'italic') wrapSel('*','*','نص مائل');
+      else if(act === 'underline') wrapSel('[u]','[/u]','نص تحته خط');
+      else if(act === 'strike') wrapSel('~~','~~','نص مشطوب');
+      else if(act === 'mark') wrapSel('==','==','نص مميز');
+      else if(act === 'code') wrapSel('`','`','code');
+      else if(act === 'h2') prefixLines(()=> '## ');
+      else if(act === 'ul') prefixLines(()=> '- ');
+      else if(act === 'ol') prefixLines(i=> `${i+1}. `);
+      else if(act === 'quote') prefixLines(()=> '> ');
+    });
+  }
+  if($('#fmtCustomColor')) $('#fmtCustomColor').addEventListener('change', e=>{
+    wrapSel(`[color=${e.target.value}]`, '[/color]', 'نص ملون');
+  });
+  if($('#fmtCustomBg')) $('#fmtCustomBg').addEventListener('change', e=>{
+    wrapSel(`[bg=${e.target.value}]`, '[/bg]', 'نص مميز');
+  });
+
+  /* ---- Interactive table builder ---- */
+  function buildTableGrid(rows, cols){
+    const grid = $('#tblGrid'); if(!grid) return;
+    rows = Math.max(1, Math.min(15, +rows || 3));
+    cols = Math.max(1, Math.min(8, +cols || 3));
+    const prev = [];
+    grid.querySelectorAll('tr').forEach(tr => {
+      prev.push([...tr.querySelectorAll('input')].map(inp => inp.value));
+    });
+    let html = '<thead><tr>';
+    for(let c = 0; c < cols; c++){
+      const val = (prev[0] && prev[0][c] !== undefined) ? prev[0][c] : `عنوان ${c+1}`;
+      html += `<th><input type="text" dir="auto" value="${esc(val)}"></th>`;
+    }
+    html += '</tr></thead><tbody>';
+    for(let r = 0; r < rows; r++){
+      html += '<tr>';
+      for(let c = 0; c < cols; c++){
+        const val = (prev[r+1] && prev[r+1][c] !== undefined) ? prev[r+1][c] : '';
+        html += `<td><input type="text" dir="auto" placeholder="—" value="${esc(val)}"></td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</tbody>';
+    grid.innerHTML = html;
+  }
+  function openTblPop(){
+    if(!tblPop) return;
+    if(!$('#tblGrid').children.length) buildTableGrid($('#tblRows').value, $('#tblCols').value);
+    tblPop.hidden = false;
+  }
+  if($('#btnTblOpen')) $('#btnTblOpen').addEventListener('click', ()=>{ tblPop.hidden ? openTblPop() : (tblPop.hidden = true); });
+  if($('#tblClose')) $('#tblClose').addEventListener('click', ()=>{ tblPop.hidden = true; });
+  if($('#tblRebuild')) $('#tblRebuild').addEventListener('click', ()=> buildTableGrid($('#tblRows').value, $('#tblCols').value));
+  if(tblPop){
+    tblPop.addEventListener('click', e=>{
+      const th = e.target.closest('[data-tth]');
+      if(th) applyTableTheme(th.dataset.tth);
+    });
+  }
+  if($('#tblInsert')) $('#tblInsert').addEventListener('click', ()=>{
+    const trs = [...$('#tblGrid').querySelectorAll('tr')];
+    if(!trs.length) return;
+    const mat = trs.map(tr => [...tr.querySelectorAll('input')].map(i => (i.value.trim() || '—').replace(/\|/g,'\\|')));
+    const header = '| ' + mat[0].join(' | ') + ' |';
+    const sep = '| ' + mat[0].map(()=> '---').join(' | ') + ' |';
+    const body = mat.slice(1).map(r => '| ' + r.join(' | ') + ' |').join('\n');
+    const mdTbl = [header, sep, body].filter(Boolean).join('\n');
+    const pos = ta.selectionStart ?? ta.value.length;
+    const pre = (pos > 0 && ta.value[pos-1] !== '\n') ? '\n\n' : '';
+    const post = '\n';
+    ta.value = ta.value.slice(0, pos) + pre + mdTbl + post + ta.value.slice(ta.selectionEnd ?? pos);
+    tblPop.hidden = true;
+    ta.focus();
+    ta.dispatchEvent(new Event('input', { bubbles:true }));
+    if(fmtPrev && fmtPrev.hidden){ fmtPrev.hidden = false; btnPrev && btnPrev.classList.add('active'); }
+    updateFmtPreview();
+    toast('تم إدراج الجدول ✓');
+  });
+})();
+
+/* ================== in-chat & sidebar mid-word substring search ================== */
+let findHits = [], findCur = -1;
+function clearFindHighlights(){
+  chatScroll.querySelectorAll('mark.find-hl').forEach(mk => {
+    const parent = mk.parentNode;
+    if(!parent) return;
+    parent.replaceChild(document.createTextNode(mk.textContent), mk);
+    parent.normalize();
+  });
+  findHits = []; findCur = -1;
+}
+function updateFindCounter(){
+  const fc = $('#findCount');
+  if(!fc) return;
+  fc.textContent = findHits.length ? `${findCur + 1} / ${findHits.length}` : '0 / 0';
+}
+function focusFindHit(idx){
+  if(!findHits.length){ updateFindCounter(); return; }
+  findHits.forEach(el => el.classList.remove('cur'));
+  findCur = ((idx % findHits.length) + findHits.length) % findHits.length;
+  const el = findHits[findCur];
+  el.classList.add('cur');
+  el.scrollIntoView({ behavior:'smooth', block:'center' });
+  updateFindCounter();
+}
+function runInChatFind(rawQuery){
+  clearFindHighlights();
+  const q = String(rawQuery || '').trim();
+  if(!q){ updateFindCounter(); return; }
+  const targets = chatScroll.querySelectorAll('.msg-user .bub, .msg-text');
+  targets.forEach(root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node){
+        if(!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const p = node.parentNode;
+        if(!p) return NodeFilter.FILTER_REJECT;
+        if(p.closest && p.closest('button, .codehead, .mdtable-bar, .msg-acts, script, style')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodes = [];
+    let n;
+    while((n = walker.nextNode())) nodes.push(n);
+    for(const tn of nodes){
+      const txt = tn.nodeValue;
+      const ranges = findAllNormRanges(txt, q);
+      if(!ranges.length) continue;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      for(const [st, en] of ranges){
+        if(st > last) frag.appendChild(document.createTextNode(txt.slice(last, st)));
+        const mk = document.createElement('mark');
+        mk.className = 'find-hl';
+        mk.textContent = txt.slice(st, en);
+        frag.appendChild(mk);
+        findHits.push(mk);
+        last = en;
+      }
+      if(last < txt.length) frag.appendChild(document.createTextNode(txt.slice(last)));
+      tn.parentNode.replaceChild(frag, tn);
+    }
+  });
+  if(findHits.length) focusFindHit(0);
+  else updateFindCounter();
+}
+function openFindBar(prefill){
+  const bar = $('#findBar'), inp = $('#findInput');
+  if(!bar || !inp) return;
+  bar.hidden = false;
+  if(typeof prefill === 'string'){ inp.value = prefill; }
+  inp.focus(); inp.select();
+  if(inp.value.trim()) runInChatFind(inp.value);
+  else updateFindCounter();
+}
+function closeFindBar(){
+  const bar = $('#findBar');
+  if(bar) bar.hidden = true;
+  clearFindHighlights();
+  updateFindCounter();
+}
+if($('#chatSearch')){
+  let csDeb = null;
+  $('#chatSearch').addEventListener('input', e=>{
+    activeChatSearch = e.target.value;
+    clearTimeout(csDeb);
+    csDeb = setTimeout(renderChatList, 90);
+  });
+}
+if($('#chatSearchClear')){
+  $('#chatSearchClear').addEventListener('click', ()=>{
+    activeChatSearch = '';
+    $('#chatSearch').value = '';
+    renderChatList();
+    $('#chatSearch').focus();
+  });
+}
+if($('#btnFindChat')) $('#btnFindChat').addEventListener('click', ()=> openFindBar());
+if($('#findClose')) $('#findClose').addEventListener('click', closeFindBar);
+if($('#findNext')) $('#findNext').addEventListener('click', ()=> focusFindHit(findCur + 1));
+if($('#findPrev')) $('#findPrev').addEventListener('click', ()=> focusFindHit(findCur - 1));
+if($('#findInput')){
+  $('#findInput').addEventListener('input', e=> runInChatFind(e.target.value));
+  $('#findInput').addEventListener('keydown', e=>{
+    if(e.key === 'Enter'){ e.preventDefault(); focusFindHit(findCur + (e.shiftKey ? -1 : 1)); }
+    if(e.key === 'Escape'){ e.preventDefault(); closeFindBar(); }
+  });
+}
+document.addEventListener('keydown', e=>{
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && $('#gate').classList.contains('hide')){
+    // Allow normal browser Ctrl+F when inside a modal editor
+    const inModal = !$('#wfModal').hidden || !$('#admModal').hidden || !$('#connModal').hidden || !$('#autoModal').hidden;
+    if(!inModal){ e.preventDefault(); openFindBar(); }
+  }
+  if(e.key === 'Escape'){
+    if($('#tblPop') && !$('#tblPop').hidden) $('#tblPop').hidden = true;
+    else if($('#findBar') && !$('#findBar').hidden) closeFindBar();
+  }
 });
  $('#pvClose').onclick = ()=>document.body.classList.remove('pv-open');
  $('#pvDesk').onclick = ()=>{ $('#pv').classList.remove('mob'); $('#pvDesk').classList.add('active'); $('#pvMob').classList.remove('active'); };
@@ -4175,7 +5025,61 @@ chatScroll.addEventListener('click', async e=>{
   }catch(err){ setStage('idle'); toast('Publish failed: ' + err.message,'err'); }
 };
 /* ================== auth gate ================== */
-let signup = false;
+let signup = false, googleBusy = false;
+function getGoogleProvider(){
+  const p = new firebase.auth.GoogleAuthProvider();
+  p.addScope('profile');
+  p.addScope('email');
+  p.setCustomParameters({ prompt: 'select_account' });
+  return p;
+}
+function setGoogleBtnBusy(on){
+  googleBusy = on;
+  const b = $('#btnGoogle'), t = $('#btnGoogleTxt');
+  if(b) b.disabled = on;
+  if(t) t.textContent = on ? 'جاري فتح جوجل…' : 'Sign in with Google';
+}
+async function startGoogleSignIn(forceRedirect=false){
+  clearAuthError();
+  if(!auth){
+    showAuthError({ code:'auth/configuration-not-found', message:'Firebase Auth غير متاح — تأكد من الاتصال بالإنترنت ومن ملف config.js' }, { hideRedirect:true });
+    return;
+  }
+  if(location.protocol === 'file:'){
+    showAuthError({ code:'auth/operation-not-supported-in-this-environment', message:'file://' }, { hideRedirect:true });
+    return;
+  }
+  if(googleBusy) return;
+  if(isInAppBrowser()){
+    toast('لو جوجل رفض الدخول هنا، افتح الموقع في متصفح Chrome أو Safari', 'err');
+  }
+  const provider = getGoogleProvider();
+  setGoogleBtnBusy(true);
+  try{
+    if(forceRedirect){
+      await auth.signInWithRedirect(provider);
+      return;
+    }
+    // Call signInWithPopup synchronously inside the click handler (no prior await!)
+    await auth.signInWithPopup(provider);
+  }catch(err){
+    const code = err?.code || '';
+    // Automatic redirect fallback when browser blocks popups
+    if(!forceRedirect && (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')){
+      try{
+        toast('المتصفح منع النافذة المنبثقة — جاري التحويل المباشر لجوجل…');
+        await auth.signInWithRedirect(provider);
+        return;
+      }catch(rErr){
+        showAuthError(rErr, { hideRedirect:true });
+      }
+    } else if(code !== 'auth/cancelled-popup-request'){
+      showAuthError(err);
+    }
+  }finally{
+    setGoogleBtnBusy(false);
+  }
+}
  $('#btnEmailShow').onclick = ()=>{ $('#emailForm').hidden = false; $('#btnEmailShow').style.display = 'none'; $('#fName').style.display = 'none'; };
  $('#emailToggle').onclick = ()=>{
   signup = !signup;
@@ -4185,6 +5089,7 @@ let signup = false;
 };
  $('#emailForm').addEventListener('submit', async e=>{
   e.preventDefault();
+  clearAuthError();
   if(!auth) return toast('Firebase unavailable','err');
   try{
     if(signup){
@@ -4193,28 +5098,46 @@ let signup = false;
     } else {
       await auth.signInWithEmailAndPassword($('#fEmail').value.trim(), $('#fPass').value);
     }
-  }catch(err){ showAuthError(err); }
+  }catch(err){ showAuthError(err, { hideRedirect:true }); }
 });
- $('#btnGoogle').onclick = async ()=>{
-  if(!auth) return toast('Firebase unavailable','err');
-  try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
-  catch(err){ showAuthError(err); }
-};
+ $('#btnGoogle').onclick = ()=> startGoogleSignIn(false);
+if(auth && location.protocol !== 'file:'){
+  auth.getRedirectResult().then(res=>{
+    if(res && res.user){ clearAuthError(); toast('تم تسجيل الدخول بجوجل ✓'); }
+  }).catch(err=>{
+    if(err && err.code && err.code !== 'auth/no-current-user') showAuthError(err);
+  });
+} else if(location.protocol === 'file:'){
+  const box = $('#authError');
+  if(box){
+    box.innerHTML = '<div><b>ملاحظة:</b> تسجيل الدخول بجوجل مش بيشتغل لو فتحت الملف مباشرة (<code>file://</code>). شغّله على سيرفر محلي مثل <code>http://localhost</code> أو على الموقع <code>keoai.online</code>.</div>';
+    box.hidden = false;
+  }
+}
 /* ================== session ================== */
 async function showApp(){
+  clearAuthError();
   $('#gate').classList.add('hide');
   $('#userchip').hidden = false;
-  const name = user.displayName || user.email.split('@')[0];
+  const rawEmail = user.email || '';
+  const name = (user.displayName || (rawEmail ? rawEmail.split('@')[0] : '') || 'User').trim();
+  const av = (name[0] || 'K').toUpperCase();
   $('#hcName').textContent = name;
-  $('#hcAv').textContent = name[0].toUpperCase();
+  $('#hcAv').textContent = av;
   $('#sbName').textContent = name;
-  $('#sbEmail').textContent = user.email;
-  $('#sbAv').textContent = name[0].toUpperCase();
+  $('#sbEmail').textContent = rawEmail;
+  $('#sbAv').textContent = av;
   adminRole = null;
   $('#btnAdmin').classList.remove('show');
+  buildPersonaChip();   /* pro: persona switcher chip in composer */
+  buildSlashHint();     /* pro: slash command popup */
+  setStage('boot');
+  setTimeout(()=>{ setStage('happy'); confettiBurst(); }, 1000);
+  setTimeout(()=>setStage('idle'), 2300);
+  ta.focus();
   if(dbOk){
     try{
-      if((user.email||'').toLowerCase() === ADMIN_EMAIL){
+      if(rawEmail.toLowerCase() === ADMIN_EMAIL){
         const own = await firebase.database().ref('admins/' + user.uid).once('value');
         if(!own.val()) await firebase.database().ref('admins/' + user.uid).set('owner');
         adminRole = 'owner';
@@ -4231,12 +5154,6 @@ async function showApp(){
   }
   loadChats(); loadConnections(); fetchKey(); fetchPlusKey(); startAutoLoop();
   await loadUserPlan();          /* PLUS: load user's plan (free/plus) from Firebase */
-  buildPersonaChip();   /* pro: persona switcher chip in composer */
-  buildSlashHint();     /* pro: slash command popup */
-  setStage('boot');
-  setTimeout(()=>{ setStage('happy'); confettiBurst(); }, 1000);
-  setTimeout(()=>setStage('idle'), 2300);
-  ta.focus();
 }
 function showGate(){
   $('#gate').classList.remove('hide');
@@ -4248,15 +5165,14 @@ if(auth){
   auth.onAuthStateChanged(async u=>{
     user = u;
     if(u){
+      // Never block opening the app on RTDB profile update
+      showApp();
       if(dbOk){
-        try{
-          await firebase.database().ref('users/'+u.uid+'/profile').update({
-            name:u.displayName||'', email:u.email||'', last: Date.now()
-          });
-          firebase.database().ref('users/'+u.uid+'/profile/logins').runTransaction(v => (v||0) + 1).catch(()=>{});
-        }catch(e){}
+        firebase.database().ref('users/'+u.uid+'/profile').update({
+          name:u.displayName||'', email:u.email||'', last: Date.now()
+        }).catch(()=>{});
+        firebase.database().ref('users/'+u.uid+'/profile/logins').runTransaction(v => (v||0) + 1).catch(()=>{});
       }
-      await showApp();
     } else showGate();
   });
 } else showGate();
