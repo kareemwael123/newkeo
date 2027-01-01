@@ -4246,6 +4246,10 @@ function showGate(){
   newChat();
 }
 if(auth){
+  auth.getRedirectResult().catch(err => {
+    if(err) showAuthError(err);
+  });
+```[cite: 1]
   auth.onAuthStateChanged(async u=>{
     user = u;
     if(u){
