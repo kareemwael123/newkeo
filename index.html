@@ -4200,9 +4200,9 @@ $('#btnGoogle').onclick = async ()=>{
   try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
   catch(err){ showAuthError(err); }
 };
-```[cite: 1]
+/* ================== session ================== */
 
-};
+
 /* ================== session ================== */
 async function showApp(){
   $('#gate').classList.add('hide');
