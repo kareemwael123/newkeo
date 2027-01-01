@@ -4197,8 +4197,9 @@ let signup = false;
 });
  $('#btnGoogle').onclick = async ()=>{
   if(!auth) return toast('Firebase unavailable','err');
-  try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
-  catch(err){ showAuthError(err); }
+try{ await auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()); }
+```[cite: 1]
+catch(err){ showAuthError(err); }
 };
 /* ================== session ================== */
 async function showApp(){
